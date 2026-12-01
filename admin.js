@@ -327,11 +327,12 @@
   function exportar() {
     var el = document.getElementById('adm');
     el.innerHTML = '<div class="card"><div class="grid2"><div><label class="f" style="margin-top:0">De</label><input type="date" id="de" value="' + A.de + '"></div><div><label class="f" style="margin-top:0">Até</label><input type="date" id="ate" value="' + A.ate + '"></div></div>' +
-      '<div class="row" style="margin-top:12px"><button class="btn ok" id="xls">📊 Planilha (.xlsx)</button><button class="btn" id="pdfall">📄 PDF de todos</button></div><button class="btn block" id="pdfarm" style="margin-top:8px;background:#00695c">🔩 Montagem de armação (PDF)</button><button class="btn block ghost" id="quadro" style="margin-top:8px">👥 Quadro de equipes – último status (.xlsx)</button><button class="btn block ghost" id="branco" style="margin-top:8px">🖨 Em branco para imprimir (RDA e escala de hora extra)</button></div><div class="card" id="lst"><p class="empty">Carregando…</p></div>';
+      '<div class="row" style="margin-top:12px"><button class="btn ok" id="xls">📊 Planilha (.xlsx)</button><button class="btn" id="pdfall">📄 Todos num PDF só</button></div><button class="btn block" id="pdfzip" style="margin-top:8px">🗂 Todos em PDFs separados (.zip)</button><button class="btn block" id="pdfarm" style="margin-top:8px;background:#00695c">🔩 Montagem de armação (PDF)</button><button class="btn block ghost" id="quadro" style="margin-top:8px">👥 Quadro de equipes – último status (.xlsx)</button><button class="btn block ghost" id="branco" style="margin-top:8px">🖨 Em branco para imprimir (RDA e escala de hora extra)</button></div><div class="card" id="lst"><p class="empty">Carregando…</p></div>';
     document.getElementById('de').onchange = function () { A.de = this.value; if (A.ate < A.de) A.ate = A.de; exportar(); };
     document.getElementById('ate').onchange = function () { A.ate = this.value; exportar(); };
     document.getElementById('xls').onclick = planilha;
     document.getElementById('pdfall').onclick = function () { pdfMany(A.list || []); };
+    document.getElementById('pdfzip').onclick = function () { pdfSeparados(A.list || []); };
     document.getElementById('quadro').onclick = quadroEquipes;
     document.getElementById('branco').onclick = rdaBranco;
     document.getElementById('pdfarm').onclick = function () { pdfMany((A.list || []).filter(function (r) { return r.armacao; }), true); };
@@ -421,6 +422,58 @@
         }, Promise.resolve()).then(function () { busy('Finalizando arquivo…'); return doc.save((arm ? 'Montagem de armação ' : 'RDAs ') + A.de + (A.ate !== A.de ? ' a ' + A.ate : '') + '.pdf'); });
       });
     }).then(function () { done('PDF pronto ✓'); }).catch(function (e) { done('Erro: ' + e.message); });
+  }
+  // um PDF por RDA, todos juntos num .zip (baixa de uma vez só)
+  function pdfSeparados(list, arm) {
+    if (!list.length) return done(arm ? 'Nenhuma montagem de armação no período' : 'Nenhum RDA no período');
+    var arqs = [], usados = {}, i = 0;
+    prepPdf().then(function (logo) {
+      return list.reduce(function (c, r) {
+        return c.then(function () {
+          busy('Gerando PDF ' + (++i) + ' de ' + list.length + '…');
+          return fetchFull(r.id, arm).then(function (f) {
+            return window.newPdfDoc().then(function (doc) {
+              if (arm) window.buildArmacaoPdf(f.rda, { logo: logo }, doc); else window.buildRdaPdf(f.rda, { logo: logo, assinatura: f.assinatura, fotos: f.fotos }, doc);
+              return doc.output().then(function (bytes) {
+                var nome = (f.rda.date + ' - ' + (f.rda.numero || f.rda.enc) + (arm ? ' - MONTAGEM DE ARMACAO' : '')).replace(/[\\/:*?"<>|]/g, '-');
+                var k = nome, n = 2; while (usados[k]) k = nome + ' (' + (n++) + ')'; usados[k] = 1;
+                arqs.push({ nome: k + '.pdf', dados: new Uint8Array(bytes) });
+              });
+            });
+          });
+        });
+      }, Promise.resolve());
+    }).then(function () {
+      busy('Montando o .zip…');
+      download(zipStore(arqs), (arm ? 'Montagem de armação ' : 'RDAs ') + A.de + (A.ate !== A.de ? ' a ' + A.ate : '') + ' (separados).zip');
+      done(arqs.length + ' PDFs no .zip ✓');
+    }).catch(function (e) { done('Erro: ' + e.message); });
+  }
+  // .zip simples (sem compressão – PDF já é comprimido), nomes em UTF-8
+  var CRC_T = null;
+  function crc32(u) {
+    if (!CRC_T) { CRC_T = new Uint32Array(256); for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; CRC_T[n] = c >>> 0; } }
+    var x = 0xFFFFFFFF; for (var i = 0; i < u.length; i++) x = CRC_T[(x ^ u[i]) & 255] ^ (x >>> 8); return (x ^ 0xFFFFFFFF) >>> 0;
+  }
+  function zipStore(arqs) {
+    var partes = [], central = [], off = 0, enc = new TextEncoder(), d = new Date();
+    var dt = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate(), tm = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+    arqs.forEach(function (a) {
+      var nm = enc.encode(a.nome), crc = crc32(a.dados), sz = a.dados.length;
+      var h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true); h.setUint16(10, tm, true); h.setUint16(12, dt, true);
+      h.setUint32(14, crc, true); h.setUint32(18, sz, true); h.setUint32(22, sz, true); h.setUint16(26, nm.length, true); h.setUint16(28, 0, true);
+      partes.push(h.buffer, nm, a.dados);
+      var c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true); c.setUint16(12, tm, true); c.setUint16(14, dt, true);
+      c.setUint32(16, crc, true); c.setUint32(20, sz, true); c.setUint32(24, sz, true); c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+      central.push(c.buffer, nm);
+      off += 30 + nm.length + sz;
+    });
+    var tamC = central.reduce(function (t, x) { return t + (x.byteLength || x.length); }, 0);
+    var e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, arqs.length, true); e.setUint16(10, arqs.length, true); e.setUint32(12, tamC, true); e.setUint32(16, off, true);
+    return new Blob(partes.concat(central, [e.buffer]), { type: 'application/zip' });
   }
   // RDA em branco (nome, disciplina, supervisor e equipe atual impressos) para quem preenche à mão
   function norm(t) { return String(t || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim(); }
