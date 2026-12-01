@@ -1147,7 +1147,7 @@
       var nPes = dia.reduce(function (a, h) { return a + (h.status !== 'REPROVADO' ? (h.pessoas || []).length : 0); }, 0);
       var h = '<div class="kpis"><div><b>' + dia.length + '</b><small>pedidos</small></div><div><b>' + dia.filter(function (x) { return x.status === 'PENDENTE'; }).length + '</b><small>a aprovar</small></div><div><b>' + nPes + '</b><small>pessoas</small></div></div>';
       h += '<div class="card"><div class="card-h"><h2>' + DIAS_EXT[dow(A.heDate)] + ', ' + br(A.heDate) + '</h2></div>' +
-        '<div class="row" style="flex-wrap:wrap;margin-bottom:8px"><button class="btn sm ok" id="apall">✓ Aprovar todos pendentes</button><button class="btn sm" id="pdfperm">📄 Permissões do dia (extensão e escala)</button><button class="btn sm ghost" id="pdfesc">📄 Lista nominal do dia</button><button class="btn sm ghost" id="xlsesc">📊 Lista nominal do dia (Excel)</button><button class="btn sm ghost" id="xlsper">📊 Lista nominal por período (Excel)</button></div>';
+        '<div class="row" style="flex-wrap:wrap;margin-bottom:8px"><button class="btn sm ok" id="apall">✓ Aprovar todos pendentes</button><button class="btn sm" id="pdfperm">📄 Permissões do dia num PDF só</button><button class="btn sm" id="zipperm">🗂 Permissões do dia em PDFs separados (.zip)</button><button class="btn sm ghost" id="pdfesc">📄 Lista nominal do dia</button><button class="btn sm ghost" id="xlsesc">📊 Lista nominal do dia (Excel)</button><button class="btn sm ghost" id="xlsper">📊 Lista nominal por período (Excel)</button></div>';
       h += dia.map(function (x) {
         var stc = x.status === 'APROVADO' ? 'background:#e8f5ec;color:#11602a' : x.status === 'REPROVADO' ? 'background:#fde7e5;color:#d93025' : 'background:#eef1f6;color:#0b2a5b';
         return '<div class="ativ"><div class="ah"><b>' + esc(x.enc) + '</b><span class="tag" style="' + stc + '">' + esc(x.status) + '</span></div>' +
@@ -1184,6 +1184,31 @@
       };
       [].forEach.call(document.querySelectorAll('#helst [data-ed]'), function (b) { b.onclick = function () { heEditar(dia.filter(function (y) { return y.id === b.dataset.ed; })[0]); }; });
       [].forEach.call(document.querySelectorAll('[data-pp]'), function (b) { b.onclick = function () { var x = dia.filter(function (y) { return y.id === b.dataset.pp; })[0]; permPdf([x], A.heDate + ' - Permissão HE - ' + (x.curto || x.enc) + '.pdf'); }; });
+      document.getElementById('zipperm').onclick = function () {
+        var lista = dia.filter(function (x) { return x.status !== 'REPROVADO'; });
+        if (!lista.length) return done('Nenhum pedido');
+        var arqs = [], usados = {}, i = 0;
+        prepPdf().then(function (logo) {
+          return lista.reduce(function (c, x) {
+            return c.then(function () {
+              busy('Gerando PDF ' + (++i) + ' de ' + lista.length + '…');
+              return (x.assinaturaFileId ? api('admin_sig', { fileId: x.assinaturaFileId }).then(function (r) { return r.data; }).catch(function () { return null; }) : Promise.resolve(null)).then(function (sig) {
+                return window.newPdfDoc().then(function (doc) {
+                  window.buildPermissaoPdf(x, { logo: logo, assinatura: sig }, doc);
+                  return doc.output().then(function (bytes) {
+                    var nome = (x.date + ' - ' + (x.tipo === 'ESCALA' ? 'ESCALA' : 'EXTENSAO') + ' - ' + (x.curto || x.enc) + ' - ' + String(x.ini || '').replace(':', 'h') + ' a ' + String(x.fim || '').replace(':', 'h')).replace(/[\\/:*?"<>|]/g, '-');
+                    var k = nome, n = 2; while (usados[k]) k = nome + ' (' + (n++) + ')'; usados[k] = 1;
+                    arqs.push({ nome: k + '.pdf', dados: new Uint8Array(bytes) });
+                  });
+                });
+              });
+            });
+          }, Promise.resolve());
+        }).then(function () {
+          download(zipStore(arqs), A.heDate + ' - Permissoes de hora extra (separadas).zip');
+          done(arqs.length + ' PDFs no .zip ✓');
+        }).catch(function (e) { done('Erro: ' + e.message); });
+      };
       document.getElementById('pdfperm').onclick = function () { permPdf(dia.filter(function (x) { return x.status !== 'REPROVADO'; }), A.heDate + ' - Permissões de hora extra.pdf'); };
       document.getElementById('xlsesc').onclick = function () {
         var ap = dia.filter(function (x) { return x.status === 'APROVADO'; });
