@@ -14,7 +14,7 @@
     { s: '12X36', w: false, c: '#00796b' }, { s: 'VERIFICAR', w: false, c: '#f9a825' }];
 
   var PREMARCA = ['FÉRIAS', 'ATESTADO', 'AFASTADO INSS', 'FOLGA DE CAMPO'];
-  window.APP_V = 'v25';
+  window.APP_V = 'v26';
   var S = { boot: null, me: null, key: '', draft: null, syncing: false, online: navigator.onLine, pending: 0, saveT: null };
   var $app = document.getElementById('app');
 
@@ -190,7 +190,7 @@
       });
       var erro1 = null;
       return chain.then(function () { if (erro1) throw erro1; });
-    }).then(function (enviou) {
+    }).then(function () { return informaRascunhos(); }).then(function (enviou) {
       // economia de internet: atualização completa só a cada 5 min (ou logo depois de enviar algo)
       if (!S.qtdEnviada && S.lastBoot && Date.now() - S.lastBoot < 300000) return;
       S.qtdEnviada = 0;
@@ -233,6 +233,25 @@
   }
   function photoFileName(d, ativIdx, seq) {
     return d.date + ' - ' + norm(d.disciplina) + ' - ' + norm(d.curto) + ' - Ativ ' + (ativIdx + 1) + ' - ' + p2(seq + 1) + '.jpg';
+  }
+  // avisa a administração quais RDAs estão salvos neste celular e ainda não foram enviados (só quando a lista muda, ou a cada 30 min)
+  function informaRascunhos() {
+    if (!S.me) return Promise.resolve();
+    var lim = addDays(today(), -14);
+    return DB.all('drafts').then(function (all) {
+      var p2 = function (n) { return ('0' + n).slice(-2); };
+      var lista = all.map(function (x) { return x.value; }).filter(function (d) {
+        return d && d.enc === S.me.nome && d.state !== 'enviado' && d.date >= lim && d.date <= today() &&
+          ((d.atividades || []).length || (d.paralisacoes || []).length || (d.clima && (d.clima.dia || d.clima.tarde)) || d.state !== 'rascunho');
+      }).map(function (d) {
+        var t = new Date(d.updatedAt || Date.now()), nf = 0; (d.atividades || []).forEach(function (a) { nf += (a.fotos || []).length; });
+        return { date: d.date, state: d.state, ativ: (d.atividades || []).length, fotos: nf, upd: t.getFullYear() + '-' + p2(t.getMonth() + 1) + '-' + p2(t.getDate()) + ' ' + p2(t.getHours()) + ':' + p2(t.getMinutes()) };
+      }).sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+      var k = 'rda_rasc_' + S.me.nome, sig = JSON.stringify(lista), ant = {};
+      try { ant = JSON.parse(localStorage.getItem(k) || '{}'); } catch (e) { }
+      if (ant.sig === sig && Date.now() - (ant.t || 0) < 1800000) return;
+      return api('rascunhos', { enc: S.me.nome, lista: lista }, 20000).then(function () { try { localStorage.setItem(k, JSON.stringify({ sig: sig, t: Date.now() })); } catch (e) { } });
+    }).catch(function () { });
   }
   // Envio em 3 passos, pensado para internet ruim:
   // 1) pergunta ao servidor o que já chegou (resposta pequena) – evita mandar de novo o que já foi;
