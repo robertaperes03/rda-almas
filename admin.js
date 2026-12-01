@@ -88,7 +88,8 @@
     A.date = A.date || today(); A.de = A.de || today(); A.ate = A.ate || today();
     var minhas = ABAS.filter(function (x) { return podeAba(x[0]); });
     if (A.user.legado) minhas = [];
-    var extra = A.user.mestre ? [['usuarios', '👤 Usuários']] : [['conta', '🔑 Minha senha']];
+    var extra = A.user.mestre ? [['whats', '📲 WhatsApp'], ['usuarios', '👤 Usuários']] : [['conta', '🔑 Minha senha']];
+    if (location.hash === '#whats') { if (A.user.mestre) A.tab = 'whats'; try { history.replaceState(null, '', '#admin'); } catch (e) { } }
     if (!minhas.concat(extra).some(function (x) { return x[0] === A.tab; })) A.tab = (minhas[0] || extra[0])[0];
     $root.innerHTML = '<div class="tabs">' + minhas.concat(extra).map(function (x) { return '<button data-t="' + x[0] + '">' + x[1] + '</button>'; }).join('') + (minhas.length ? '<button data-t="ajuda">❓</button>' : '') + '<button data-t="sair">Sair</button></div>' +
       '<p class="small muted" style="margin:-4px 0 8px">Conectado como <b>' + esc(A.user.legado ? 'acesso antigo (senha única)' : A.user.nome + ' (' + A.user.login + ')') + '</b></p><div id="adm"></div>';
@@ -97,7 +98,7 @@
       b.onclick = function () { if (b.dataset.t === 'sair') { sair(); return; } A.tab = b.dataset.t; render(); };
     });
     if (A.tab === 'ajuda') { A.tab = 'entregas'; tourAdmin(true); }
-    if (A.tab === 'usuarios') usuarios(); else if (A.tab === 'conta') minhaConta(); else if (A.tab === 'entregas') entregas(); else if (A.tab === 'exportar') exportar(); else if (A.tab === 'feriados') feriados(); else if (A.tab === 'he') horasExtras(); else if (A.tab === 'avisos') avisos(); else if (A.tab === 'msg') mensagens(); else if (A.tab === 'folgas') folgas(); else if (A.tab === 'cadastro') cadastro(); else importar();
+    if (A.tab === 'whats') whats(); else if (A.tab === 'usuarios') usuarios(); else if (A.tab === 'conta') minhaConta(); else if (A.tab === 'entregas') entregas(); else if (A.tab === 'exportar') exportar(); else if (A.tab === 'feriados') feriados(); else if (A.tab === 'he') horasExtras(); else if (A.tab === 'avisos') avisos(); else if (A.tab === 'msg') mensagens(); else if (A.tab === 'folgas') folgas(); else if (A.tab === 'cadastro') cadastro(); else importar();
   }
 
   function login() {
@@ -115,6 +116,68 @@
     };
     document.getElementById('go').onclick = go;
     document.getElementById('pw').onkeydown = function (e) { if (e.key === 'Enter') go(); };
+  }
+
+  window.addEventListener('hashchange', function () { if (location.hash === '#whats' && A.user && A.user.mestre) render(); });
+  /* ---------- 📲 mensagens prontas para o grupo de WhatsApp (só o mestre) ---------- */
+  function whats() {
+    var el = document.getElementById('adm');
+    A.wRda = A.wRda || addDays(today(), -1); A.wHe = A.wHe || today();
+    var perm = ('Notification' in window) ? Notification.permission : '';
+    el.innerHTML = '<div class="card"><div class="card-h"><h2>📲 Mensagens prontas para o grupo</h2></div><p class="small muted" style="margin-top:0">A imagem e o texto já saem prontos. Toque em <b>Enviar no WhatsApp</b> e escolha o grupo. O texto também fica copiado – se o WhatsApp mandar só a imagem, é só colar.</p>' +
+      '<button class="btn orange block" id="wnot">🔔 ' + (perm === 'granted' ? 'Avisos ligados neste aparelho (toque para reativar)' : 'Avisar neste aparelho quando chegar RDA ou escala') + '</button><p class="small muted" style="margin:6px 0 0">Só você (mestre) recebe. No máximo um aviso a cada 10 min; ao tocar, abre esta tela já atualizada.</p></div>' +
+      '<div class="card" id="wrda"><div class="card-h"><h2>Recebimento de RDA</h2></div><label class="f" style="margin-top:0">Dia</label><input type="date" id="wdr" value="' + A.wRda + '"><div id="wrdab"><p class="empty">Montando…</p></div></div>' +
+      '<div class="card" id="whe"><div class="card-h"><h2>Escalas e extensões</h2></div><label class="f" style="margin-top:0">Dia</label><input type="date" id="wdh" value="' + A.wHe + '"><div id="wheb"><p class="empty">Montando…</p></div></div>';
+    document.getElementById('wdr').onchange = function () { A.wRda = this.value; whats(); };
+    document.getElementById('wdh').onchange = function () { A.wHe = this.value; whats(); };
+    document.getElementById('wnot').onclick = function () {
+      window.RDA_PUSH.setVapid(sessionStorage.getItem('rda_vapid'));
+      window.RDA_PUSH.ativar(function (sub) { return api('admin_pushMestre', { sub: sub }).then(function (r) { return DB.put('kv', 'mestreToken', r.token); }); });
+    };
+    var hora = new Date().getHours(), oi = hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
+    var diaTxt = function (d) { return DIAS_EXT[dow(d)] + ', ' + br(d); };
+    var bloco = function (box, blob, texto, arq) {
+      var url = URL.createObjectURL(blob);
+      box.innerHTML = '<img src="' + url + '" style="width:100%;border-radius:10px;border:1px solid #dadce0;margin-top:10px"><label class="f">Texto</label><textarea rows="6" class="wtx">' + esc(texto) + '</textarea>' +
+        '<button class="btn ok block wsend" style="margin-top:8px">📤 Enviar no WhatsApp</button><div class="row" style="margin-top:6px"><button class="btn sm ghost wcopy">📋 Copiar texto</button><button class="btn sm ghost wdown">⬇️ Baixar imagem</button></div>';
+      var tx = function () { return box.querySelector('.wtx').value; };
+      var copia = function () { try { return navigator.clipboard.writeText(tx()); } catch (e) { return Promise.resolve(); } };
+      box.querySelector('.wcopy').onclick = function () { copia().then(function () { done('Texto copiado ✓'); }).catch(function () { done('Não deu para copiar'); }); };
+      box.querySelector('.wdown').onclick = function () { download(blob, arq); };
+      box.querySelector('.wsend').onclick = function () {
+        var f = null; try { f = new File([blob], arq, { type: 'image/png' }); } catch (e) { }
+        copia().catch(function () { }).then(function () {
+          if (f && navigator.canShare && navigator.canShare({ files: [f] })) navigator.share({ files: [f], text: tx() }).catch(function () { });
+          else { download(blob, arq); window.open('https://wa.me/?text=' + encodeURIComponent(tx()), '_blank'); }
+        });
+      };
+    };
+    // RDA
+    var d = A.wRda;
+    loadControle(d, d).then(function (j) {
+      var encs = j.encarregados.filter(function (e) { return e.cobra || e.papel; }), pend = [], fora = [], ent = 0, prev = 0;
+      encs.forEach(function (e) { var c = controle(j, e, d); if (c.cobra) prev++; if (c.rda || c.via || c.pap) ent++; else if (c.status === 'Pendente') pend.push({ e: e, d: d, c: c }); else if (c.status === 'No prazo') fora.push(e); });
+      var nomes = function (l) { return l.map(function (x) { return (x.e || x).curto || (x.e || x).nome; }).sort().join(', '); };
+      var texto = oi + '! Segue o status de recebimento de RDA – ' + diaTxt(d) + '.\n\n✅ Entregues: ' + ent + ' de ' + prev +
+        (pend.length ? '\n❌ Pendentes: ' + nomes(pend) : '') + (fora.length ? '\n⏳ Ainda no prazo (até 12:00): ' + nomes(fora) : '') +
+        (pend.length || fora.length ? '\n\nPor favor, enviem pelo aplicativo.' : '\n\nTodos entregues. Obrigado, pessoal! 👏');
+      quadroImagem(j, encs, [d], pend, function (blob) { bloco(document.getElementById('wrdab'), blob, texto, 'Recebimento RDA ' + br(d).replace(/\//g, '-') + '.png'); });
+    }).catch(function (e) { document.getElementById('wrdab').innerHTML = '<div class="alert bad">' + esc(e.message) + '</div>'; });
+    // Escalas e extensões
+    var dh = A.wHe;
+    api('admin_heList', { de: dh, ate: dh }, 120000).then(function (j) {
+      var encs = (j.encs || []).slice().sort(function (a, b) { return (a.disciplina + a.nome).localeCompare(b.disciplina + b.nome); });
+      var ok = function (e) { return j.pedidos.some(function (h) { return h.date === dh && h.enc === e.nome && h.status !== 'REPROVADO'; }) || (j.papel || []).some(function (x) { return x.date === dh && x.enc === e.nome; }); };
+      var sim = encs.filter(ok), nao = encs.filter(function (e) { return !ok(e); });
+      var nm = function (l) { return l.map(function (e) { return e.curto || e.nome; }).join(', '); };
+      var texto = oi + ', pessoal! Até o momento recebemos estas escalas/extensões de horário – ' + diaTxt(dh) + '.\n\n✅ Entregues (' + sim.length + '): ' + (nm(sim) || 'nenhuma ainda') + '\n\nQuem vai fazer hora extra e ainda não enviou, envie pelo aplicativo.';
+      desenhaQuadro({
+        titulo: 'Escalas e extensões entregues – ' + diaTxt(dh), resumo: 'Entregues: ' + sim.length + ' de ' + encs.length + ' encarregados', col2: 'Entregues', days: [dh],
+        linhas: encs.map(function (e) { var k = ok(e); return { nome: e.curto || e.nome, tot: k ? '1' : '0', totCor: k ? '#1e8e3e' : '#80868b', cells: [k ? { t: '✓ Entregue', bg: '#e6f4ea', fg: '#1e8e3e', bold: true } : { t: '', bg: '#fff', fg: '#202124' }] }; }),
+        rodape: [], legenda: ['✓ entregue · em branco = não entregou'], arquivo: 'Escalas e extensoes ' + br(dh).replace(/\//g, '-') + '.png',
+        cb: function (blob) { bloco(document.getElementById('wheb'), blob, texto, 'Escalas e extensoes ' + br(dh).replace(/\//g, '-') + '.png'); }
+      });
+    }).catch(function (e) { document.getElementById('wheb').innerHTML = '<div class="alert bad">' + esc(e.message) + '</div>'; });
   }
 
   /* ---------- usuários do ADM (só o mestre vê) ---------- */
@@ -262,7 +325,7 @@
     }).catch(function (e) { document.getElementById('ent').innerHTML = '<div class="alert bad">' + esc(e.message) + '</div>'; });
   }
   // imagem do mapa de recebimento para mandar no grupo cobrando quem está pendente
-  function quadroImagem(j, encs, days, pend) {
+  function quadroImagem(j, encs, days, pend, cb) {
     var S2 = 2, nmW = 250, enW = 90, dW = days.length === 1 ? 230 : 62, rH = 40, top = 118, W = nmW + enW + dW * days.length + 40;
     var pendTxt = {}; pend.forEach(function (x) { (pendTxt[x.e.curto || x.e.nome] = pendTxt[x.e.curto || x.e.nome] || []).push(br(x.d).slice(0, 5)); });
     var pk = Object.keys(pendTxt).sort(), pendLines = [];
@@ -311,6 +374,7 @@
     g.fillText('✓ entregue · ✓ +Nd entregue com atraso · … no prazo', 20, y + 14);
     g.fillText('✗ pendente (prazo: 12:00 do próximo dia de atividade) · DSR / FER / S/E / F.C / S/A = não cobra', 20, y + 32);
     cv.toBlob(function (blob) {
+      if (cb) return cb(blob);
       var nome = 'Recebimento RDA ' + (days.length === 1 ? br(days[0]).replace(/\//g, '-') : br(days[0]).slice(0, 5).replace('/', '-') + ' a ' + br(days[days.length - 1]).replace(/\//g, '-')) + '.png';
       var f = null; try { f = new File([blob], nome, { type: 'image/png' }); } catch (e) { }
       if (f && navigator.canShare && navigator.canShare({ files: [f] })) navigator.share({ files: [f], title: nome }).catch(function () { download(blob, nome); });
@@ -1053,6 +1117,7 @@
     g.font = '12px Arial'; g.fillStyle = '#5f6368';
     o.legenda.forEach(function (l) { g.fillText(l, 20, y); y += 18; });
     cv.toBlob(function (blob) {
+      if (o.cb) return o.cb(blob);
       var f = null; try { f = new File([blob], o.arquivo, { type: 'image/png' }); } catch (e) { }
       if (f && navigator.canShare && navigator.canShare({ files: [f] })) navigator.share({ files: [f], title: o.arquivo }).catch(function () { download(blob, o.arquivo); });
       else download(blob, o.arquivo);
