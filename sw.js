@@ -1,5 +1,5 @@
 // Guarda o aplicativo no celular para abrir sem internet.
-var CACHE = 'rda-almas-v26';
+var CACHE = 'rda-almas-v27';
 importScripts('config.js');
 var SHELL = ['./', 'index.html', 'style.css', 'config.js', 'db.js', 'app.js', 'admin.js', 'pdf.js', 'logo.jpg', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest', 'admin.html', 'manifest-admin.webmanifest', 'pdf-lib.min.js', 'pdfa.js', 'jszip.min.js', 'xlsxw.js', 'xlsxr.js'];
 var LAZY = ['pdf-lib.min.js', 'pdfa.js', 'jszip.min.js', 'xlsxw.js'];
@@ -53,18 +53,19 @@ function post(body) {
   return fetch(api, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'text/plain;charset=utf-8' } }).then(function (r) { return r.json(); });
 }
 self.addEventListener('push', function (e) {
-  e.waitUntil(Promise.all([idbGet('key'), idbGet('pushEnc'), idbGet('adminToken'), idbGet('notifAte')]).then(function (v) {
+  e.waitUntil(Promise.all([idbGet('key'), idbGet('pushEnc'), idbGet('adminToken'), idbGet('notifAte'), idbGet('mestreToken')]).then(function (v) {
     var jobs = [];
     if (v[1] && v[0]) jobs.push(post({ action: 'inbox', key: v[0], enc: v[1] }).then(function (r) { return { msgs: r.mensagens || [], admin: false }; }).catch(function () { return null; }));
     if (v[2]) jobs.push(post({ action: 'adminInboxToken', token: v[2] }).then(function (r) { return { msgs: r.mensagens || [], admin: true }; }).catch(function () { return null; }));
+    if (v[4]) jobs.push(post({ action: 'adminInboxToken', token: v[4] }).then(function (r) { return { msgs: r.mensagens || [], admin: true, whats: true }; }).catch(function () { return null; }));
     return Promise.all(jobs).then(function (rs) {
       var ate = v[3] || '', novos = [], max = ate;
-      rs.forEach(function (r) { if (!r) return; r.msgs.forEach(function (m) { if (m.em > ate) { novos.push({ m: m, admin: r.admin }); if (m.em > max) max = m.em; } }); });
+      rs.forEach(function (r) { if (!r) return; r.msgs.forEach(function (m) { if (m.em > ate) { novos.push({ m: m, admin: r.admin, whats: r.whats }); if (m.em > max) max = m.em; } }); });
       novos = novos.slice(0, 3);
       if (!novos.length) return self.registration.showNotification('RDA Almas', { body: 'Você tem um aviso novo. Toque para abrir.', icon: 'icon-192.png', badge: 'icon-192.png', tag: 'rda' });
       return idbPut('notifAte', max).then(function () {
         return Promise.all(novos.map(function (n) {
-          return self.registration.showNotification(n.m.titulo, { body: String(n.m.texto).slice(0, 240), icon: 'icon-192.png', badge: 'icon-192.png', tag: n.m.id, data: { admin: n.admin } });
+          return self.registration.showNotification(n.m.titulo, { body: String(n.m.texto).slice(0, 240), icon: 'icon-192.png', badge: 'icon-192.png', tag: n.whats ? 'whats' : n.m.id, renotify: !!n.whats, data: { admin: n.admin, whats: n.whats } });
         }));
       });
     });
@@ -72,9 +73,9 @@ self.addEventListener('push', function (e) {
 });
 self.addEventListener('notificationclick', function (e) {
   e.notification.close();
-  var url = (e.notification.data && e.notification.data.admin ? './admin.html#admin' : './');
+  var dt = e.notification.data || {}, url = dt.whats ? './admin.html#whats' : dt.admin ? './admin.html#admin' : './';
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (cs) {
-    for (var i = 0; i < cs.length; i++) { if ('focus' in cs[i]) { cs[i].navigate && e.notification.data && e.notification.data.admin && cs[i].navigate(url); return cs[i].focus(); } }
+    for (var i = 0; i < cs.length; i++) { if ('focus' in cs[i]) { cs[i].navigate && dt.admin && cs[i].navigate(url); return cs[i].focus(); } }
     return self.clients.openWindow(url);
   }));
 });
