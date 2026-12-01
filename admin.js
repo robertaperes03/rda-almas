@@ -229,6 +229,14 @@
         return '<div class="rdaline"><div class="tx"><b>' + esc(x.e.curto || x.e.nome) + ' · ' + br(x.d) + '</b><small>' + esc(x.c.numero) + ' · prazo ' + br(x.c.prevista).slice(0, 5) + ' 12:00' + (x.c.atraso ? ' · <b style="color:var(--bad)">' + x.c.atraso + ' dia(s) de atraso</b>' : '') + '</small></div>' + (x.e.papel ? '<button class="btn sm ok" data-pap="' + esc(x.e.nome) + '|' + x.d + '">✓ Recebi</button>' : '') + '<button class="btn sm ghost" data-sit="' + esc(x.e.nome) + '|' + x.d + '">Situação</button></div>';
       };
       var pDia = pend.filter(function (x) { return x.d === A.date; }), pAnt = pend.filter(function (x) { return x.d !== A.date; }).reverse();
+      // RDAs que estão salvos no celular do encarregado e ainda não foram enviados
+      var rasc = (j.rascunhos || []).filter(function (x) { return encs.some(function (e) { return e.nome === x.enc; }); }).sort(function (a, b) { return (b.date + a.enc).localeCompare(a.date + b.enc); });
+      var rmap = {}; rasc.forEach(function (x) { rmap[x.enc + '|' + x.date] = x; });
+      var sitTxt = { 'RASCUNHO': '✎ Rascunho – não apertou Enviar', 'AGUARDANDO INTERNET': '⏳ Apertou Enviar, aguardando internet', 'ALTERADO, NÃO REENVIADO': '✏️ Alterado depois de enviar, não reenviou' };
+      h += '<div class="card"><div class="card-h"><h2>📝 Salvos no celular, ainda não enviados (' + rasc.length + ')</h2></div>' + (rasc.length ? rasc.map(function (x) {
+        var e = encs.filter(function (y) { return y.nome === x.enc; })[0] || {};
+        return '<div class="rdaline"><div class="tx"><b>' + esc(e.curto || x.enc) + ' · ' + br(x.date) + '</b><small>' + esc(sitTxt[x.sit] || x.sit) + ' · ' + x.ativ + ' atividade(s)' + (x.fotos ? ', ' + x.fotos + ' foto(s)' : '') + ' · mexeu em ' + esc(br(x.alterado.slice(0, 10)).slice(0, 5) + ' ' + x.alterado.slice(11, 16)) + ' · app aberto em ' + esc(br(x.visto.slice(0, 10)).slice(0, 5) + ' ' + x.visto.slice(11, 16)) + '</small></div></div>';
+      }).join('') : '<p class="empty">Nenhum RDA parado nos celulares ✓</p>') + '<p class="small muted">Atualiza quando o encarregado abre o app com internet.</p></div>';
       h += '<div class="card"><div class="card-h"><h2>Pendentes de ' + br(A.date) + ' (' + pDia.length + ')</h2></div>' + (pDia.length ? pDia.map(line).join('') : '<p class="empty">Ninguém pendente neste dia ✓</p>') +
         (pAnt.length ? '<details style="margin-top:10px"><summary class="link">Pendentes dos dias anteriores do período (' + pAnt.length + ')</summary>' + pAnt.map(line).join('') + '</details>' : '') + '</div>';
       h += '<div class="card"><div class="card-h"><h2>Mapa de recebimento</h2></div><div class="tablewrap"><table class="ctl"><thead><tr><th>Encarregado</th><th>Entregue</th>' + days.map(function (d) { return '<th>' + DIAS[dow(d)] + '<br>' + br(d).slice(0, 5) + '</th>'; }).join('') + '</tr></thead><tbody>';
@@ -239,12 +247,13 @@
           if (c.via) return '<td class="ok" data-id="' + esc(c.via.id) + '" title="' + esc(c.obs) + '" style="background:#e3f2fd;color:#0b4f9c">✓<br><small>' + esc((c.via.enc || '').split(' ')[0]) + '</small></td>';
           if (c.rda) return '<td class="ok" data-id="' + esc(c.rda.id) + '" title="' + esc(c.numero) + '"' + (c.atraso ? ' style="background:#fff1e6;color:#a34600"' : '') + '>✓' + (c.atraso ? '<br><small>+' + c.atraso + 'd</small>' : '') + '</td>';
           if (c.pap) return '<td class="ok" data-sit="' + key + '" title="Recebido">✓</td>';
-          if (c.status === 'Pendente') return '<td class="pend" data-sit="' + key + '" title="' + esc(c.sit) + '">✗</td>';
-          if (c.status === 'No prazo') return '<td data-sit="' + key + '" style="background:#fff8e1;color:#a36b00;font-weight:700" title="Prazo ' + esc(br(c.prazo.slice(0, 10)) + ' 12:00') + '">…</td>';
+          var rr = rmap[e.nome + '|' + d], rt = rr ? ' · salvo no celular, não enviado' : '';
+          if (c.status === 'Pendente') return '<td class="pend" data-sit="' + key + '" title="' + esc(c.sit + rt) + '">✗' + (rr ? '<br><small>📝</small>' : '') + '</td>';
+          if (c.status === 'No prazo') return '<td data-sit="' + key + '" style="background:#fff8e1;color:#a36b00;font-weight:700" title="Prazo ' + esc(br(c.prazo.slice(0, 10)) + ' 12:00' + rt) + '">' + (rr ? '<small>📝</small>' : '') + '…</td>';
           return '<td class="na" data-sit="' + key + '" title="' + esc(c.sit + (c.obs ? ' – ' + c.obs : '')) + '"><small>' + esc(ABREV[c.sit] || c.sit.slice(0, 3)) + '</small></td>';
         }).join('') + '</tr>';
       });
-      h += '</tbody></table></div><p class="small muted">✓ entregue (toque para o PDF; laranja = entregue com atraso; azul = consta no RDA de outro encarregado) · … ainda no prazo (até 12:00 do próximo dia de atividade) · ✗ atrasado · siglas = situação que não cobra RDA (DSR, FER, F.C = folga de campo, PAR, CHU, N/T = não tem RDA, PAP = entregue em papel, antes da cobrança pelo app…). Toque num dia sem RDA para mudar a situação.</p></div>';
+      h += '</tbody></table></div><p class="small muted">✓ entregue (toque para o PDF; laranja = entregue com atraso; azul = consta no RDA de outro encarregado) · … ainda no prazo (até 12:00 do próximo dia de atividade) · ✗ atrasado · siglas = situação que não cobra RDA (DSR, FER, F.C = folga de campo, PAR, CHU, N/T = não tem RDA, PAP = entregue em papel, antes da cobrança pelo app…). Toque num dia sem RDA para mudar a situação. · 📝 salvo no celular, não enviado</p></div>';
       document.getElementById('ent').innerHTML = h;
       document.getElementById('qimg').onclick = function () { quadroImagem(j, encs, days, pend); };
       [].forEach.call(document.querySelectorAll('[data-pap]'), function (bt) { bt.onclick = function (ev) { ev.stopPropagation(); var k = bt.dataset.pap.split('|'); busy('Salvando…'); api('admin_setSituacao', { enc: k[0], date: k[1], situacao: 'ENTREGUE EM PAPEL', obs: 'RDA em papel recebido' }).then(function () { done('Recebido em papel ✓'); entregas(); }).catch(function (er) { done('Erro: ' + er.message); }); }; });
