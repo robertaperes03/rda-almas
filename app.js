@@ -14,7 +14,7 @@
     { s: '12X36', w: false, c: '#00796b' }, { s: 'VERIFICAR', w: false, c: '#f9a825' }];
 
   var PREMARCA = ['FÉRIAS', 'ATESTADO', 'AFASTADO INSS', 'FOLGA DE CAMPO'];
-  window.APP_V = 'v21';
+  window.APP_V = 'v25';
   var S = { boot: null, me: null, key: '', draft: null, syncing: false, online: navigator.onLine, pending: 0, saveT: null };
   var $app = document.getElementById('app');
 
@@ -184,10 +184,12 @@
           var op = it.value;
           S.syncStep = op.type === 'team' ? 'mudança de equipe' : op.type === 'he' ? 'hora extra' : ''; setPill();
           var job = op.type === 'team' ? api('teamChange', { enc: op.enc, changes: op.changes }) : op.type === 'he' ? sendHe(op.heId) : sendRda(op.draftId);
-          return job.then(function () { S.qtdEnviada = (S.qtdEnviada || 0) + 1; return DB.del('queue', it.key); });
+          return job.then(function () { S.qtdEnviada = (S.qtdEnviada || 0) + 1; return DB.del('queue', it.key); })
+            .catch(function (e) { if (!erro1) erro1 = e; if (!navigator.onLine) throw e; }); // segue para o próximo item
         });
       });
-      return chain;
+      var erro1 = null;
+      return chain.then(function () { if (erro1) throw erro1; });
     }).then(function (enviou) {
       // economia de internet: atualização completa só a cada 5 min (ou logo depois de enviar algo)
       if (!S.qtdEnviada && S.lastBoot && Date.now() - S.lastBoot < 300000) return;
@@ -212,16 +214,16 @@
   }
   // foto grande demais para internet fraca: reduz só a cópia que vai para o servidor
   function fotoEnvio(data) {
-    if (!data || data.length < 260000) return Promise.resolve(data);
+    if (!data || data.length < 140000) return Promise.resolve(data);
     return new Promise(function (res) {
       var im = new Image();
       im.onload = function () {
         try {
-          var k = Math.min(1, 1280 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); // 1280 px já fica nítido no PDF e no Drive
+          var k = Math.min(1, 1024 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); // 1024 px fica nítido no PDF (a foto sai com ~8 cm)
           c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
           c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-          var o = c.toDataURL('image/jpeg', 0.68);
-          if (o.length > 400000) { var k2 = Math.min(1, 1024 / Math.max(c.width, c.height)), c2 = document.createElement('canvas'); c2.width = Math.round(c.width * k2); c2.height = Math.round(c.height * k2); c2.getContext('2d').drawImage(c, 0, 0, c2.width, c2.height); o = c2.toDataURL('image/jpeg', 0.6); }
+          var o = c.toDataURL('image/jpeg', 0.6);
+          if (o.length > 180000) { var k2 = Math.min(1, 800 / Math.max(c.width, c.height)), c2 = document.createElement('canvas'); c2.width = Math.round(c.width * k2); c2.height = Math.round(c.height * k2); c2.getContext('2d').drawImage(c, 0, 0, c2.width, c2.height); o = c2.toDataURL('image/jpeg', 0.55); }
           res(o.length < data.length ? o : data);
         } catch (e) { res(data); }
       };
@@ -232,46 +234,79 @@
   function photoFileName(d, ativIdx, seq) {
     return d.date + ' - ' + norm(d.disciplina) + ' - ' + norm(d.curto) + ' - Ativ ' + (ativIdx + 1) + ' - ' + p2(seq + 1) + '.jpg';
   }
+  // Envio em 3 passos, pensado para internet ruim:
+  // 1) pergunta ao servidor o que já chegou (resposta pequena) – evita mandar de novo o que já foi;
+  // 2) manda o RDA (só texto, poucos KB) – já conta como entregue;
+  // 3) sobe as fotos e a assinatura, uma a uma (cada uma se liga sozinha ao RDA no servidor).
   function sendRda(draftId) {
     return DB.get('drafts', draftId).then(function (d) {
       if (!d) return;
-      var jobs = [], nf = 0, kf = 0;
-      d.atividades.forEach(function (a) { nf += (a.fotos || []).length; });
-      d.atividades.forEach(function (a, ai) {
-        (a.fotos || []).forEach(function (pid, pi) {
-          jobs.push(function () {
-            S.syncStep = 'foto ' + (++kf) + ' de ' + nf; setPill();
-            return DB.get('photos', pid).then(function (ph) {
-              if (!ph || ph.fileId) return;
-              var name = photoFileName(d, ai, pi);
-              return fotoEnvio(ph.data).then(function (dados) {
-                S.syncStep = 'foto ' + kf + ' de ' + nf + ' (' + Math.round(dados.length * 0.75 / 1024) + ' KB)'; setPill();
-                return api('uploadPhoto', { id: pid, rdaId: d.id, rdaNum: d.numero, date: d.date, enc: d.enc, disc: d.disciplina, ativ: 'Ativ ' + (ai + 1) + ' - ' + (a.desc || ''), fileName: name, takenAt: ph.takenAt, data: dados }, Math.min(300000, 60000 + dados.length / 1000 * 300));
-              })
-                .then(function (r) { ph.fileId = r.fileId; ph.url = r.url; ph.fileName = name; return DB.put('photos', pid, ph); });
+      if (!d.envioId) d.envioId = uid();
+      var ids = []; d.atividades.forEach(function (a) { ids = ids.concat(a.fotos || []); });
+      if (d.assinatura) ids.push(d.assinatura);
+      var nf = 0; d.atividades.forEach(function (a) { nf += (a.fotos || []).length; });
+      S.syncStep = 'RDA ' + String(d.date).split('-').reverse().slice(0, 2).join('/'); setPill();
+      return api('rdaCheck', { id: d.id, envioId: d.envioId, fotos: ids }, 30000).catch(function () { return { fotos: {} }; }).then(function (ck) {
+        // fotos que já estão no servidor (a resposta da vez anterior se perdeu)
+        return Promise.all(Object.keys(ck.fotos || {}).map(function (pid) {
+          return DB.get('photos', pid).then(function (ph) { if (ph && !ph.fileId) { ph.fileId = ck.fotos[pid]; return DB.put('photos', pid, ph); } });
+        })).then(function () {
+          if (ck.temRda) return { numero: ck.numero }; // já chegou: não manda de novo
+          return payload(d).then(function (pl) { return api('submitRda', { rda: pl }, 90000); });
+        });
+      }).then(function (r) {
+        return DB.get('drafts', draftId).then(function (cur) {
+          cur = cur || d;
+          if (cur.updatedAt <= d.updatedAt) cur.state = 'enviado';
+          cur.envioId = d.envioId; cur.numero = r.numero || cur.numero; cur.enviadoEm = cur.enviadoEm || new Date().toISOString();
+          return DB.put('drafts', draftId, cur);
+        });
+      }).then(function () {
+        // fotos e assinatura depois do RDA
+        var jobs = [], kf = 0;
+        d.atividades.forEach(function (a, ai) {
+          (a.fotos || []).forEach(function (pid, pi) {
+            jobs.push(function () {
+              kf++;
+              return DB.get('photos', pid).then(function (ph) {
+                if (!ph || ph.fileId) return;
+                S.syncStep = 'foto ' + kf + ' de ' + nf; setPill();
+                return fotoEnvio(ph.data).then(function (dados) {
+                  S.syncStep = 'foto ' + kf + ' de ' + nf + ' (' + Math.round(dados.length * 0.75 / 1024) + ' KB)'; setPill();
+                  return api('uploadPhoto', { id: pid, rdaId: d.id, rdaNum: d.numero, date: d.date, enc: d.enc, disc: d.disciplina, ativ: 'Ativ ' + (ai + 1) + ' - ' + (a.desc || ''), fileName: photoFileName(d, ai, pi), takenAt: ph.takenAt, data: dados }, Math.min(300000, 60000 + dados.length / 1000 * 300));
+                }).then(function (r) { ph.fileId = r.fileId; return DB.put('photos', pid, ph); });
+              });
             });
           });
         });
-      });
-      if (d.assinatura) jobs.push(function () {
-        S.syncStep = 'assinatura'; setPill();
-        return DB.get('photos', d.assinatura).then(function (ph) {
-          if (!ph || ph.fileId) return;
-          var name = d.date + ' - ' + norm(d.disciplina) + ' - ' + norm(d.curto) + ' - ASSINATURA.png';
-          return api('uploadPhoto', { id: d.assinatura, kind: 'assinatura', rdaId: d.id, rdaNum: d.numero, date: d.date, enc: d.enc, disc: d.disciplina, fileName: name, takenAt: ph.takenAt, data: ph.data })
-            .then(function (r) { ph.fileId = r.fileId; return DB.put('photos', d.assinatura, ph); });
-        });
-      });
-      return jobs.reduce(function (c, j) { return c.then(j); }, Promise.resolve()).then(function () { return payload(d); })
-        .then(function (pl) { S.syncStep = 'RDA ' + String(d.date).split('-').reverse().slice(0, 2).join('/'); setPill(); return api('submitRda', { rda: pl }, 90000); })
-        .then(function (r) {
-          return DB.get('drafts', draftId).then(function (cur) {
-            cur = cur || d;
-            if (cur.updatedAt <= d.updatedAt) cur.state = 'enviado';
-            cur.numero = r.numero; cur.enviadoEm = new Date().toISOString();
-            return DB.put('drafts', draftId, cur);
+        if (d.assinatura) jobs.push(function () {
+          return DB.get('photos', d.assinatura).then(function (ph) {
+            if (!ph || ph.fileId) return;
+            S.syncStep = 'assinatura'; setPill();
+            var name = d.date + ' - ' + norm(d.disciplina) + ' - ' + norm(d.curto) + ' - ASSINATURA.png';
+            return assinEnvio(ph.data).then(function (dados) {
+              return api('uploadPhoto', { id: d.assinatura, kind: 'assinatura', rdaId: d.id, rdaNum: d.numero, date: d.date, enc: d.enc, disc: d.disciplina, fileName: name, takenAt: ph.takenAt, data: dados }, 90000);
+            }).then(function (r) { ph.fileId = r.fileId; return DB.put('photos', d.assinatura, ph); });
           });
         });
+        return jobs.reduce(function (c, j) { return c.then(j); }, Promise.resolve());
+      });
+    });
+  }
+  // assinatura: reduz para no máx. 600 px de largura (fica com poucos KB)
+  function assinEnvio(data) {
+    if (!data || data.length < 30000) return Promise.resolve(data);
+    return new Promise(function (res) {
+      var im = new Image();
+      im.onload = function () {
+        try {
+          var k = Math.min(1, 600 / im.naturalWidth), c = document.createElement('canvas');
+          c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+          c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+          var o = c.toDataURL('image/png'); res(o.length < data.length ? o : data);
+        } catch (e) { res(data); }
+      };
+      im.onerror = function () { res(data); }; im.src = data;
     });
   }
   function payload(d) {
@@ -1081,7 +1116,7 @@
       sb.querySelector('#armsem').onclick = function () { closeSheet(); trySend(true); };
       return;
     }
-    d.state = 'fila'; save(true).then(function () {
+    d.state = 'fila'; d.envioId = uid(); save(true).then(function () {
       return DB.all('queue').then(function (q) {
         var exists = q.some(function (it) { return it.value.type === 'rda' && it.value.draftId === d.id; });
         return exists ? countPending() : enqueue({ type: 'rda', draftId: d.id });
