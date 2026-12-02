@@ -293,7 +293,11 @@
       };
       var pDia = pend.filter(function (x) { return x.d === A.date; }), pAnt = pend.filter(function (x) { return x.d !== A.date; }).reverse();
       // RDAs que estão salvos no celular do encarregado e ainda não foram enviados
-      var rasc = (j.rascunhos || []).filter(function (x) { return encs.some(function (e) { return e.nome === x.enc; }); }).sort(function (a, b) { return (b.date + a.enc).localeCompare(a.date + b.enc); });
+      var rasc = (j.rascunhos || []).filter(function (x) {
+        var e = encs.filter(function (y) { return y.nome === x.enc; })[0]; if (!e) return false;
+        if (x.sit.indexOf('ALTERADO') === 0) return true;
+        var c = controle(j, e, x.date); return !(c.rda || c.via || c.pap); // já entregue (pelo app, no RDA de outro ou em papel): não é rascunho pendente
+      }).sort(function (a, b) { return (b.date + a.enc).localeCompare(a.date + b.enc); });
       var rmap = {}; rasc.forEach(function (x) { rmap[x.enc + '|' + x.date] = x; });
       var sitTxt = { 'RASCUNHO': '✎ Rascunho – não apertou Enviar', 'AGUARDANDO INTERNET': '⏳ Apertou Enviar, aguardando internet', 'ALTERADO, NÃO REENVIADO': '✏️ Alterado depois de enviar, não reenviou' };
       h += '<div class="card"><div class="card-h"><h2>📝 Salvos no celular, ainda não enviados (' + rasc.length + ')</h2></div>' + (rasc.length ? rasc.map(function (x) {
