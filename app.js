@@ -110,7 +110,7 @@
           if (!d || (d.state !== 'enviado' && (d.updatedAt || 0) > info.em)) return;
           var troca = function (x) { return x === velha ? info.para : x; };
           var nd = JSON.parse(JSON.stringify(d));
-          nd.date = info.para; nd.id = enc + '|' + info.para; nd.numero = info.num; nd.state = 'enviado';
+          nd.date = info.para; nd.id = enc + '|' + info.para; nd.numero = info.num; nd.state = 'enviado'; nd.sentSig = sigRda(nd);
           (nd.atividades || []).forEach(function (a) { if (a.dataIni) a.dataIni = troca(a.dataIni); if (a.dataFim) a.dataFim = troca(a.dataFim); });
           (nd.paralisacoes || []).forEach(function (a) { if (a.dataIni) a.dataIni = troca(a.dataIni); if (a.dataFim) a.dataFim = troca(a.dataFim); });
           if (S.draft && (S.draft.id === d.id || S.draft.id === nd.id)) S.draft = null;
@@ -198,7 +198,7 @@
     })
       .catch(function (e) { console.warn('sync', e); relataErro(S.syncStep || 'sincronizar', e); if (!/servidor/.test(e.message)) S.online = navigator.onLine; })
       .then(function () { S.syncing = false; S.syncStep = ''; return countPending(); })
-      .then(function () { if (S.draft) { DB.get('drafts', S.draft.id).then(function (d) { if (d && S.draft && d.id === S.draft.id) { S.draft.state = d.state; S.draft.numero = d.numero; S.draft.enviadoEm = d.enviadoEm; updateHeadState(); } }); } });
+      .then(function () { if (S.draft) { DB.get('drafts', S.draft.id).then(function (d) { if (d && S.draft && d.id === S.draft.id) { S.draft.state = d.state; S.draft.numero = d.numero; S.draft.enviadoEm = d.enviadoEm; S.draft.sentSig = d.sentSig; S.draft.envioId = d.envioId; updateHeadState(); } }); } });
   }
 
   // avisa a administração (aba LOG_ERROS) quando o envio falha no celular – mensagem pequena, passa mesmo com sinal fraco
@@ -245,12 +245,25 @@
           ((d.atividades || []).length || (d.paralisacoes || []).length || (d.clima && (d.clima.dia || d.clima.tarde)) || d.state !== 'rascunho');
       }).map(function (d) {
         var t = new Date(d.updatedAt || Date.now()), nf = 0; (d.atividades || []).forEach(function (a) { nf += (a.fotos || []).length; });
-        return { date: d.date, state: d.state, ativ: (d.atividades || []).length, fotos: nf, upd: t.getFullYear() + '-' + p2(t.getMonth() + 1) + '-' + p2(t.getDate()) + ' ' + p2(t.getHours()) + ':' + p2(t.getMinutes()) };
+        return { date: d.date, state: d.state, sig: d.state === 'alterado' ? sigRda(d) : '', ativ: (d.atividades || []).length, fotos: nf, upd: t.getFullYear() + '-' + p2(t.getMonth() + 1) + '-' + p2(t.getDate()) + ' ' + p2(t.getHours()) + ':' + p2(t.getMinutes()) };
       }).sort(function (a, b) { return a.date < b.date ? -1 : 1; });
       var k = 'rda_rasc_' + S.me.nome, sig = JSON.stringify(lista), ant = {};
       try { ant = JSON.parse(localStorage.getItem(k) || '{}'); } catch (e) { }
       if (ant.sig === sig && Date.now() - (ant.t || 0) < 1800000) return;
-      return api('rascunhos', { enc: S.me.nome, lista: lista }, 20000).then(function () { try { localStorage.setItem(k, JSON.stringify({ sig: sig, t: Date.now() })); } catch (e) { } });
+      return api('rascunhos', { enc: S.me.nome, lista: lista }, 20000).then(function (r) {
+        try { localStorage.setItem(k, JSON.stringify({ sig: sig, t: Date.now() })); } catch (e) { }
+        // dias marcados "alterado" que são iguais ao que está no servidor: voltam a "enviado"
+        var iguais = (r && r.iguais) || []; if (!iguais.length) return;
+        return Promise.all(iguais.map(function (dia) {
+          var id = S.me.nome + '|' + dia;
+          return DB.get('drafts', id).then(function (d) {
+            if (!d || d.state !== 'alterado') return;
+            d.state = 'enviado'; d.sentSig = sigRda(d);
+            if (S.draft && S.draft.id === id) { S.draft.state = 'enviado'; S.draft.sentSig = d.sentSig; updateHeadState(); }
+            return DB.put('drafts', id, d);
+          });
+        })).then(function () { try { localStorage.removeItem(k); } catch (e) { } });
+      });
     }).catch(function () { });
   }
   // Envio em 3 passos, pensado para internet ruim:
@@ -276,7 +289,9 @@
       }).then(function (r) {
         return DB.get('drafts', draftId).then(function (cur) {
           cur = cur || d;
-          if (cur.updatedAt <= d.updatedAt) cur.state = 'enviado';
+          cur.sentSig = sigRda(d); // o que foi enviado
+          if (cur.updatedAt <= d.updatedAt || sigRda(cur) === cur.sentSig) cur.state = 'enviado';
+          else if (cur.state === 'fila') cur.state = 'alterado'; // mexeu enquanto enviava: avisa para reenviar
           cur.envioId = d.envioId; cur.numero = r.numero || cur.numero; cur.enviadoEm = cur.enviadoEm || new Date().toISOString();
           return DB.put('drafts', draftId, cur);
         });
@@ -338,7 +353,7 @@
       r.assinaturaFileId = d.assinatura && m[d.assinatura] ? m[d.assinatura].fileId : '';
       r.assinaturaId = r.assinaturaFileId;
       if (r.armacao) r.armacao = armLinhas(r).map(function (x) { return { area: x.area || '', posicao: x.posicao || '', qtd: x.qtd || '', bitola: x.bitola || '', comp: x.comp || '', peso: x.peso === '' || x.peso == null ? '' : numBr(x.peso), pesoManual: !!x.pesoManual, projetos: x.projetos || [], projeto: (x.projetos || []).map(projRev).join(' / ') }; });
-      delete r.assinatura;
+      delete r.assinatura; delete r._h; delete r.sentSig;
       return r;
     });
   }
@@ -416,7 +431,7 @@
   function openDraft(date) {
     var id = S.me.nome + '|' + date;
     DB.get('drafts', id).then(function (d) {
-      if (d) { S.draft = d; return render(); }
+      if (d) { S.draft = marcaEnviado(d); return render(); }
       return lastDraftBefore(date).then(function (prev) {
         var prevSt = {}; if (prev) prev.team.forEach(function (t) { prevSt[t.chapa] = t.status; });
         var h = horario(date);
@@ -450,10 +465,27 @@
     });
   }
 
+  // "impressão digital" do conteúdo do RDA (igual no celular e no servidor) – serve para saber se mudou algo depois de enviar
+  function sigRda(d) {
+    var f = function (a) { return (a || []).map(function (x) { var c = {}; Object.keys(x || {}).sort().forEach(function (k) { c[k] = k === 'fotos' ? (x[k] || []).length : x[k]; }); return c; }); };
+    var arm = (d.armacao || []).filter(function (x) { return x.area || x.posicao || x.qtd || x.bitola || x.comp || x.peso || (x.projetos || []).length; })
+      .map(function (x) { return [x.area || '', x.posicao || '', x.qtd || '', x.bitola || '', x.comp || '', x.projetos || []]; });
+    var c = d.clima || {};
+    var s = JSON.stringify({ t: f(d.team), a: f(d.atividades), e: f(d.equipamentos), p: f(d.paralisacoes), c: [c.dia || '', c.tarde || '', c.noite || ''], ci: d.chuvaIni || '', cf: d.chuvaFim || '', m: arm });
+    var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+    return String(h);
+  }
+  // RDA já enviado: guarda a impressão digital do que foi enviado (para não marcar "alterado" só por abrir/navegar)
+  function marcaEnviado(d) { if (d && d.state === 'enviado' && !d.sentSig) d.sentSig = sigRda(d); return d; }
   function save(now) {
     if (!S.draft) return;
-    S.draft.updatedAt = Date.now();
-    if (S.draft.state === 'enviado') { S.draft.state = 'alterado'; updateHeadState(); }
+    var sd = S.draft, full = JSON.stringify(sd, function (k, v) { return k === 'updatedAt' || k === 'state' || k === '_h' ? undefined : v; }), h = 0;
+    for (var i = 0; i < full.length; i++) h = (h * 31 + full.charCodeAt(i)) >>> 0;
+    if (sd._h !== h) { sd._h = h; sd.updatedAt = Date.now(); } // só conta como mexido se algo mudou de verdade
+    if (sd.state === 'enviado' || sd.state === 'alterado') {
+      var st = sd.sentSig ? (sigRda(sd) === sd.sentSig ? 'enviado' : 'alterado') : 'alterado';
+      if (st !== sd.state) { sd.state = st; updateHeadState(); }
+    }
     clearTimeout(S.saveT);
     var d = S.draft;
     var go = function () { return DB.put('drafts', d.id, d); };
