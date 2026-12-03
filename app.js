@@ -651,7 +651,7 @@
       '<label class="f">TAG</label><div class="rbox">' + chips('tags', a.tags) + '<button class="pick sm" data-pk="tags" data-u="' + a.uid + '">＋ TAG</button></div>';
   }
   // tela de busca para escolher área, projeto ou TAG
-  function pickRef(kind, a) {
+  function pickRef(kind, a, fim) { // fim: o que fazer depois de escolher a área (padrão: salvar o RDA e redesenhar)
     var R = S.refs || { areas: [], proj: [], tags: [] };
     var letras = minhasLetras();
     var st = { q: '', soDisc: !!letras, soArea: !!a.areaCod };
@@ -710,18 +710,18 @@
       [].forEach.call(L.querySelectorAll('[data-i]'), function (x) {
         x.onclick = function () {
           var o = all[+x.dataset.i];
-          if (kind === 'area') { a.area = o.v; a.areaCod = o.cod || ''; save(); closeSheet(); render(); return; }
+          if (kind === 'area') { a.area = o.v; a.areaCod = o.cod || ''; if (fim) return fim(); save(); closeSheet(); render(); return; }
           var k = sel.indexOf(o.v); if (k >= 0) sel.splice(k, 1); else sel.push(o.v); save(); draw();
         };
       });
       var lv = L.querySelector('[data-livre]');
       if (lv) lv.onclick = function () {
-        if (kind === 'area') { a.area = livre; a.areaCod = ''; save(); closeSheet(); render(); return; }
+        if (kind === 'area') { a.area = livre; a.areaCod = ''; if (fim) return fim(); save(); closeSheet(); render(); return; }
         if (sel.indexOf(livre) < 0) sel.push(livre.toUpperCase()); save(); draw();
       };
     }
     var qi = b.querySelector('#rq'); qi.oninput = function () { st.q = qi.value; draw(); };
-    b.querySelector('#rok').onclick = function () { closeSheet(); render(); };
+    b.querySelector('#rok').onclick = function () { if (fim) return fim(); closeSheet(); render(); };
     draw(); setTimeout(function () { qi.focus(); }, 50);
   }
 
@@ -1299,7 +1299,7 @@
     html += '<div class="card"><label class="f" style="margin-top:0">Data da hora extra</label><input type="date" id="hdate" min="' + today() + '" value="' + h.date + '">' +
       '<div class="grid2"><div><label class="f">Início</label><input type="time" id="hini" value="' + esc(h.ini) + '"></div><div><label class="f">Término</label><input type="time" id="hfim" value="' + esc(h.fim) + '"></div></div>' +
       (h.tipo === 'EXTENSÃO' ? '<p class="small muted">' + (dow(h.date) === 5 ? 'Sexta-feira' : 'Segunda a quinta') + ': extensão até no máximo ' + esc(heMax(h.date)) + '.</p>' : '') +
-      '<label class="f">Área</label><input id="harea" value="' + esc(h.area) + '"><label class="f">Atividade que será realizada <b style="color:var(--bad)">*</b></label><textarea id="hmot" placeholder="Descreva a atividade que será feita nas horas extras">' + esc(h.motivo) + '</textarea></div>';
+      '<label class="f">Área</label><button class="pick" id="harea">' + (h.area ? esc(h.area) : '<span class="muted">Toque para escolher a área</span>') + '</button><label class="f">Atividade que será realizada <b style="color:var(--bad)">*</b></label><textarea id="hmot" placeholder="Descreva a atividade que será feita nas horas extras">' + esc(h.motivo) + '</textarea></div>';
     html += '<div class="card"><div class="card-h"><h2 id="hqt">Quem vai ficar (' + nsel + ')</h2><button class="btn sm ghost" id="hall">Marcar todos</button></div>' +
       team.map(function (p) { var on = !!h.sel[p.chapa]; return '<label class="person" style="cursor:pointer"><input type="checkbox" data-hs="' + esc(p.chapa) + '"' + (on ? ' checked' : '') + ' style="width:30px;height:30px;min-height:0;flex:0 0 30px"><div class="pinfo"><b>' + esc(p.nome) + '</b><small>' + esc(p.chapa) + ' · ' + esc(p.funcao) + (p.extra ? ' · <b style="color:var(--orange)">adicionado' + (p.de && p.de !== S.me.nome ? ' (equipe de ' + esc(curtoDe(p.de)) + ')' : '') + '</b>' : '') + '</small></div>' + (p.extra ? '<button class="btn sm ghost" data-hx="' + esc(p.chapa) + '" title="Tirar do pedido">✕</button>' : '') + '</label>'; }).join('') +
       '<button class="btn ghost block" id="hadd" style="margin-top:8px">＋ Adicionar pessoa ao pedido</button><p class="small muted" style="margin:6px 0 0">Quem for adicionado aqui entra só neste pedido de hora extra. A equipe do RDA não muda.</p></div>';
@@ -1318,7 +1318,7 @@
       if (h.tipo === 'EXTENSÃO' && this.value > mx) { this.value = mx; toast('Extensão vai até no máximo ' + mx); }
       h.fim = this.value; keep();
     };
-    document.getElementById('harea').oninput = function () { h.area = this.value; keep(); };
+    document.getElementById('harea').onclick = function () { pickRef('area', h, function () { keep(); closeSheet(); renderHeForm(); }); };
     document.getElementById('hmot').oninput = function () { h.motivo = this.value; keep(); };
     [].forEach.call(document.querySelectorAll('[data-hs]'), function (c) { c.onchange = function () { h.sel[c.dataset.hs] = c.checked; keep(); var n = Object.keys(h.sel).filter(function (k) { return h.sel[k]; }).length; var t = document.getElementById('hqt'); if (t) t.textContent = 'Quem vai ficar (' + n + ')'; }; });
     document.getElementById('hall').onclick = function () { team.forEach(function (p) { h.sel[p.chapa] = true; }); keep(); renderHeForm(); };
