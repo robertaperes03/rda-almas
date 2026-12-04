@@ -274,9 +274,9 @@
     return DB.get('drafts', draftId).then(function (d) {
       if (!d) return;
       if (!d.envioId) d.envioId = uid();
-      var ids = []; d.atividades.forEach(function (a) { ids = ids.concat(a.fotos || []); });
+      var ids = []; d.atividades.concat(d.juntas || []).forEach(function (a) { ids = ids.concat(a.fotos || []); });
       if (d.assinatura) ids.push(d.assinatura);
-      var nf = 0; d.atividades.forEach(function (a) { nf += (a.fotos || []).length; });
+      var nf = 0; d.atividades.concat(d.juntas || []).forEach(function (a) { nf += (a.fotos || []).length; });
       S.syncStep = 'RDA ' + String(d.date).split('-').reverse().slice(0, 2).join('/'); setPill();
       return api('rdaCheck', { id: d.id, envioId: d.envioId, fotos: ids }, 30000).catch(function () { return { fotos: {} }; }).then(function (ck) {
         // fotos que já estão no servidor (a resposta da vez anterior se perdeu)
@@ -313,6 +313,21 @@
             });
           });
         });
+        (d.juntas || []).forEach(function (x) {
+          (x.fotos || []).forEach(function (pid, pi) {
+            jobs.push(function () {
+              kf++;
+              return DB.get('photos', pid).then(function (ph) {
+                if (!ph || ph.fileId) return;
+                S.syncStep = 'foto ' + kf + ' de ' + nf; setPill();
+                var nome = d.date + ' - ' + norm(d.disciplina) + ' - ' + norm(d.curto) + ' - Junta ' + x.area + ' ' + x.fl + ' ' + x.junta + ' - ' + p2(pi + 1) + '.jpg';
+                return fotoEnvio(ph.data).then(function (dados) {
+                  return api('uploadPhoto', { id: pid, rdaId: d.id, rdaNum: d.numero, date: d.date, enc: d.enc, disc: d.disciplina, ativ: 'Junta ' + x.junta + ' - ' + x.area + ' ' + x.fl + ' - ' + x.linha, fileName: nome, takenAt: ph.takenAt, data: dados }, Math.min(300000, 60000 + dados.length / 1000 * 300));
+                }).then(function (r) { ph.fileId = r.fileId; return DB.put('photos', pid, ph); });
+              });
+            });
+          });
+        });
         if (d.assinatura) jobs.push(function () {
           return DB.get('photos', d.assinatura).then(function (ph) {
             if (!ph || ph.fileId) return;
@@ -344,12 +359,13 @@
     });
   }
   function payload(d) {
-    var ids = []; d.atividades.forEach(function (a) { ids = ids.concat(a.fotos || []); });
+    var ids = []; d.atividades.concat(d.juntas || []).forEach(function (a) { ids = ids.concat(a.fotos || []); });
     if (d.assinatura) ids.push(d.assinatura);
     return Promise.all(ids.map(function (id) { return DB.get('photos', id); })).then(function (phs) {
       var m = {}; phs.forEach(function (p, i) { if (p) m[ids[i]] = p; });
       var r = JSON.parse(JSON.stringify(d));
       r.atividades.forEach(function (a) { a.fotos = (a.fotos || []).map(function (id) { var p = m[id] || {}; return { id: id, fileId: p.fileId, fileName: p.fileName, takenAt: p.takenAt }; }); });
+      if (r.juntas) r.juntas = junLinhas(r).map(function (x) { return { area: x.area, doc: x.doc, rev: x.rev, fl: x.fl, linha: x.linha, diam: x.diam, junta: x.junta, sit: x.sit || '', soldador: x.soldador || '', fotos: (x.fotos || []).map(function (id) { var p = m[id] || {}; return { id: id, fileId: p.fileId, fileName: p.fileName, takenAt: p.takenAt }; }) }; });
       r.assinaturaFileId = d.assinatura && m[d.assinatura] ? m[d.assinatura].fileId : '';
       r.assinaturaId = r.assinaturaFileId;
       if (r.armacao) r.armacao = armLinhas(r).map(function (x) { return { area: x.area || '', posicao: x.posicao || '', qtd: x.qtd || '', bitola: x.bitola || '', comp: x.comp || '', peso: x.peso === '' || x.peso == null ? '' : numBr(x.peso), pesoManual: !!x.pesoManual, projetos: x.projetos || [], projeto: (x.projetos || []).map(projRev).join(' / ') }; });
@@ -376,6 +392,7 @@
     if (S.view === 'he') return renderHe();
     if (S.view === 'heform') return renderHeForm();
     if (S.view === 'arm' && S.draft && S.me.armacao) return renderArm();
+    if (S.view === 'solda' && S.draft && S.me.solda) return renderSolda();
     return renderRda();
   }
   window.addEventListener('hashchange', render);
@@ -472,7 +489,9 @@
     var arm = (d.armacao || []).filter(function (x) { return x.area || x.posicao || x.qtd || x.bitola || x.comp || x.peso || (x.projetos || []).length; })
       .map(function (x) { return [x.area || '', x.posicao || '', x.qtd || '', x.bitola || '', x.comp || '', x.projetos || []]; });
     var c = d.clima || {};
-    var s = JSON.stringify({ t: f(d.team), a: f(d.atividades), e: f(d.equipamentos), p: f(d.paralisacoes), c: [c.dia || '', c.tarde || '', c.noite || ''], ci: d.chuvaIni || '', cf: d.chuvaFim || '', m: arm });
+    var o = { t: f(d.team), a: f(d.atividades), e: f(d.equipamentos), p: f(d.paralisacoes), c: [c.dia || '', c.tarde || '', c.noite || ''], ci: d.chuvaIni || '', cf: d.chuvaFim || '', m: arm };
+    if ((d.juntas || []).filter(function (x) { return x.junta; }).length) o.j = (d.juntas || []).filter(function (x) { return x.junta; }).map(function (x) { return [x.area || '', x.fl || '', x.junta || '', x.sit || '', x.soldador || '', (x.fotos || []).length]; });
+    var s = JSON.stringify(o);
     var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
     return String(h);
   }
@@ -569,6 +588,7 @@
 
     html += '<button id="gohe" class="hebig"><span class="ic">⏱</span><span class="tx"><b>HORA EXTRA</b><small id="hestatus">Pedir extensão de horário ou escala</small></span><span class="go">›</span></button>';
     if (S.me.armacao) html += '<button id="goarm" class="hebig armbig"><span class="ic">🔩</span><span class="tx"><b>MONTAGEM DE ARMAÇÃO</b><small>' + armResumo(d) + '</small></span><span class="go">›</span></button>';
+    if (S.me.solda) html += '<button id="gosolda" class="hebig" style="background:linear-gradient(135deg,#bf360c,#ff7043);box-shadow:0 4px 14px #bf360c55"><span class="ic">🔥</span><span class="tx"><b>SOLDA DE JUNTAS</b><small>' + junResumo(d) + '</small></span><span class="go">›</span></button>';
     html += '<div id="pendbox"></div>';
     var fh = folgaHoje(S.me.nome, d.date);
     if (S.cover) html += '<div class="alert" style="background:#e3f2fd;border-color:#90caf9">🏖 Você está fazendo o RDA da equipe de <b>' + esc(S.me.nome) + '</b> (folga de campo). <button class="btn sm" id="covervolta" style="margin-top:8px">‹ Voltar para o meu RDA</button></div>';
@@ -848,6 +868,7 @@
     document.getElementById('hist').onclick = showHist;
     document.getElementById('gohe').onclick = function () { save(true); S.view = 'he'; render(); window.scrollTo(0, 0); };
     var ga = document.getElementById('goarm'); if (ga) ga.onclick = function () { save(true); S.view = 'arm'; render(); window.scrollTo(0, 0); };
+    var gs = document.getElementById('gosolda'); if (gs) gs.onclick = function () { save(true); S.view = 'solda'; render(); window.scrollTo(0, 0); loadCat().catch(function () { }); };
     heResumo(); drawPendentes();
     [].forEach.call(document.querySelectorAll('[data-cover]'), function (bt) {
       bt.onclick = function () {
@@ -1204,6 +1225,157 @@
     });
   }
 
+  /* ---------------- 🔥 solda de juntas (tubulação) ---------------- */
+  var SIT_J = [['PONTEADA', 'Ponteada', '#1565c0'], ['RAIZ', 'Raiz', '#f9a825'], ['SOLDADA', 'Soldada', '#1e8e3e']];
+  var SIT_RK = { PONTEADA: 1, RAIZ: 2, SOLDADA: 3 };
+  function loadCat() {
+    if (S.cat) return Promise.resolve(S.cat);
+    return fetch('juntas.json').then(function (r) { if (!r.ok) throw new Error('sem catálogo'); return r.json(); })
+      .then(function (c) { S.cat = c; DB.put('kv', 'juntasCat', c); return c; })
+      .catch(function () { return DB.get('kv', 'juntasCat').then(function (c) { if (!c) throw new Error('Catálogo de juntas indisponível sem internet'); S.cat = c; return c; }); });
+  }
+  function junLinhas(d) { return (d.juntas || []).filter(function (x) { return x.junta; }); }
+  function junResumo(d) {
+    var l = junLinhas(d); if (!l.length) return 'Lançar as juntas soldadas do dia';
+    var n = {}; l.forEach(function (x) { n[x.sit || '?'] = (n[x.sit || '?'] || 0) + 1; });
+    return l.length + ' junta(s)' + (n.SOLDADA ? ' · ' + n.SOLDADA + ' soldada(s)' : '') + (n.RAIZ ? ' · ' + n.RAIZ + ' raiz' : '') + (n.PONTEADA ? ' · ' + n.PONTEADA + ' ponteada(s)' : '');
+  }
+  function junKey(area, fl, j) { return area + '|' + fl + '|' + j; }
+  // situação conhecida da junta: mapa da Qualidade (verde) e o que já foi lançado em RDAs (servidor e este celular)
+  function junStatus(iso, j, d) {
+    var st = { q: false, lp: false, app: null };
+    (iso.j || []).forEach(function (x) { if (x[0] === j) { st.q = x[3].charAt(0) === 'V'; st.lp = x[3].indexOf('L') > 0; } });
+    var s = ((S.boot && S.boot.juntas) || {})[junKey(iso.area, iso.fl, j)];
+    if (s && !(d && s[1] === d.date && s[2] === d.enc)) st.app = { sit: s[0], date: s[1], enc: s[2] };
+    return st;
+  }
+  function renderSolda() {
+    var d = S.draft; d.juntas = d.juntas || [];
+    var grupos = [], gi = {};
+    d.juntas.forEach(function (x) { var k = x.area + '|' + x.fl; if (!(k in gi)) { gi[k] = grupos.length; grupos.push({ x: x, l: [] }); } grupos[gi[k]].l.push(x); });
+    var nomes = {}; (d.team || []).forEach(function (t) { if (t.nome && stInfo(t.status).w) nomes[t.nome] = 1; });
+    d.juntas.forEach(function (x) { if (x.soldador) nomes[x.soldador] = 1; });
+    var lista = Object.keys(nomes).sort();
+    var h = '<div class="rdahead"><div class="num">🔥 SOLDA DE JUNTAS</div><div class="who">' + esc(S.me.nome) + '</div><div class="meta">' + br(d.date) + ' · ' + esc(d.numero) + '</div></div>' +
+      '<p class="small muted" style="margin:0 0 10px">Busque o isométrico, marque as juntas feitas hoje e informe a situação e o soldador de cada uma. Projeto, folha, linha e diâmetro entram sozinhos.</p>';
+    if (!grupos.length) h += '<div class="card"><p class="empty" style="margin:0">Nenhuma junta lançada hoje.</p></div>';
+    grupos.forEach(function (g) {
+      var x = g.x;
+      h += '<div class="card" style="padding:12px"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div><b style="font-size:17px">Área ' + esc(x.area) + ' · ' + esc(x.fl) + '</b><div class="small muted">' + esc(x.linha) + ' · Ø ' + String(x.diam).replace('.', ',') + '"<br>' + esc(x.doc) + ' ' + esc(x.rev) + '</div></div>' +
+        '<button class="btn sm ghost" data-jmais="' + esc(x.area + '|' + x.fl) + '">＋ Juntas</button></div>';
+      g.l.forEach(function (j) {
+        h += '<div class="ativ" data-ju="' + j.uid + '" style="margin-top:10px"><div class="ah"><b style="font-size:18px">Junta ' + esc(j.junta) + '</b><button class="btn sm danger" data-jdel="' + j.uid + '">Excluir</button></div>' +
+          '<div class="seg" style="display:flex;gap:6px;margin:6px 0">' + SIT_J.map(function (s) { var on = j.sit === s[0]; return '<button class="btn sm' + (on ? '' : ' ghost') + '" data-jsit="' + s[0] + '" style="flex:1;' + (on ? 'background:' + s[2] + ';border-color:' + s[2] + ';color:#fff' : '') + '">' + s[1] + '</button>'; }).join('') + '</div>' +
+          '<label class="f" style="margin-top:4px">Soldador</label><select data-jsold><option value="">– escolha –</option>' + lista.map(function (n) { return '<option' + (j.soldador === n ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '<option value="__outro">Outro (digitar)…</option></select>' +
+          '<div class="photos" style="margin-top:8px">' + (j.fotos || []).map(function (pid) { return '<div class="ph" data-pid="' + pid + '"><img alt=""><button data-jdelph="' + pid + '">✕</button></div>'; }).join('') +
+          '<label class="add"><i>📷</i>Foto<input type="file" accept="image/*" capture="environment" class="hidden" data-jcam="' + j.uid + '"></label><label class="add"><i>🖼</i>Galeria<input type="file" accept="image/*" multiple class="hidden" data-jgal="' + j.uid + '"></label></div></div>';
+      });
+      h += '</div>';
+    });
+    h += '<button class="btn block orange" id="jadd" style="margin-top:4px">🔍 Buscar isométrico e marcar juntas</button>' +
+      '<div class="bottombar"><button class="btn ghost" id="jvolta">‹ Voltar ao RDA</button></div>';
+    $app.innerHTML = h;
+    var achar = function (u) { return d.juntas.filter(function (x) { return x.uid === u; })[0]; };
+    document.getElementById('jvolta').onclick = function () { save(true); S.view = null; render(); window.scrollTo(0, 0); };
+    document.getElementById('jadd').onclick = function () { junBusca(); };
+    [].forEach.call(document.querySelectorAll('[data-jmais]'), function (b) { b.onclick = function () { var k = b.dataset.jmais.split('|'); loadCat().then(function (c) { var iso = c.isos.filter(function (i) { return i.area === k[0] && i.fl === k[1]; })[0]; if (iso) junPick(iso); }).catch(function (e) { toast(e.message, 4000); }); }; });
+    [].forEach.call(document.querySelectorAll('[data-jdel]'), function (b) { b.onclick = function () { if (!confirm('Excluir esta junta?')) return; var x = achar(b.dataset.jdel); d.juntas.splice(d.juntas.indexOf(x), 1); save(); renderSolda(); }; });
+    [].forEach.call(document.querySelectorAll('[data-ju]'), function (box) {
+      var x = achar(box.dataset.ju);
+      [].forEach.call(box.querySelectorAll('[data-jsit]'), function (b) { b.onclick = function () { x.sit = b.dataset.jsit; save(); var y = window.scrollY; renderSolda(); window.scrollTo(0, y); }; });
+      box.querySelector('[data-jsold]').onchange = function () {
+        var v = this.value;
+        if (v === '__outro') { v = (prompt('Nome do soldador') || '').trim().toUpperCase(); if (!v) { this.value = x.soldador || ''; return; } }
+        x.soldador = v; S.ultSoldador = v; save(); var y = window.scrollY; renderSolda(); window.scrollTo(0, y);
+      };
+    });
+    [].forEach.call(document.querySelectorAll('[data-jcam],[data-jgal]'), function (inp) { inp.onchange = function () { junFotos(inp.dataset.jcam || inp.dataset.jgal, inp.files, !!inp.dataset.jcam); inp.value = ''; }; });
+    [].forEach.call(document.querySelectorAll('[data-ju] .ph[data-pid]'), function (el) {
+      DB.get('photos', el.dataset.pid).then(function (p) { if (p) el.querySelector('img').src = p.thumb || p.data; });
+      el.querySelector('img').onclick = function () { DB.get('photos', el.dataset.pid).then(function (p) { if (p) sheet('<img src="' + p.data + '" style="width:100%;border-radius:10px"><button class="btn block" style="margin-top:10px" id="phok">Fechar</button>').querySelector('#phok').onclick = closeSheet; }); };
+    });
+    [].forEach.call(document.querySelectorAll('[data-jdelph]'), function (b) { b.onclick = function () { if (!confirm('Excluir esta foto?')) return; d.juntas.forEach(function (x) { x.fotos = (x.fotos || []).filter(function (p) { return p !== b.dataset.jdelph; }); }); DB.del('photos', b.dataset.jdelph); save(true); renderSolda(); }; });
+  }
+  function junFotos(u, files, fromCam) {
+    var d = S.draft, x = (d.juntas || []).filter(function (j) { return j.uid === u; })[0]; if (!x || !files || !files.length) return;
+    toast('Processando foto…', 1500);
+    [].slice.call(files).reduce(function (c, f) {
+      return c.then(function () {
+        var taken = fromCam ? new Date() : new Date(f.lastModified || Date.now());
+        return stampPhoto(f, taken, d).then(function (res) { var id = 'ph_' + uid(); x.fotos = x.fotos || []; x.fotos.push(id); return DB.put('photos', id, { data: res.data, thumb: res.thumb, takenAt: fmtDT(taken), rda: d.id }); });
+      });
+    }, Promise.resolve()).then(function () { save(true); var y = window.scrollY; renderSolda(); window.scrollTo(0, y); }).catch(function (e) { alert('Não foi possível ler a foto: ' + e.message); });
+  }
+  // busca do isométrico: área, folha (FL04) ou linha (101)
+  function junBusca() {
+    loadCat().then(function (c) {
+      var b = sheet('<h3>🔍 Buscar isométrico</h3><input id="jq" placeholder="Área, folha (FL04) ou linha (ex.: 101)" autocomplete="off" autocapitalize="characters"><div id="jres" style="max-height:60vh;overflow:auto;margin-top:8px"></div>');
+      var q = b.querySelector('#jq'), res = b.querySelector('#jres');
+      var nrm = function (t) { return String(t).toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); };
+      var desenha = function () {
+        var tk = nrm(q.value).split(/\s+/).filter(String);
+        var l = c.isos.filter(function (i) { var t = nrm(i.area + ' ' + (c.areas[i.area] || '') + ' ' + i.fl + ' FL' + String(+i.fl.slice(2)) + ' ' + i.linha + ' ' + i.doc); return tk.every(function (k) { return t.indexOf(k) >= 0; }); });
+        res.innerHTML = l.slice(0, 80).map(function (i, n) {
+          var tot = i.j.length, q2 = i.j.filter(function (x) { return x[3].charAt(0) === 'V'; }).length;
+          return '<button class="pick" data-iso="' + c.isos.indexOf(i) + '" style="text-align:left;margin-bottom:6px;display:block;width:100%"><b>Área ' + i.area + ' · ' + i.fl + '</b> <span class="small muted">' + esc(c.areas[i.area] || '') + '</span><br><span class="small">' + esc(i.linha) + ' · ' + tot + ' juntas · ' + q2 + ' soldadas no mapa</span></button>';
+        }).join('') || '<p class="empty">Nenhum isométrico encontrado.</p>';
+        [].forEach.call(res.querySelectorAll('[data-iso]'), function (bt) { bt.onclick = function () { junPick(c.isos[+bt.dataset.iso]); }; });
+      };
+      q.oninput = desenha; desenha(); setTimeout(function () { q.focus(); }, 200);
+    }).catch(function (e) { toast(e.message, 4000); });
+  }
+  // juntas do isométrico para marcar
+  function junPick(iso) {
+    var d = S.draft; d.juntas = d.juntas || [];
+    var ja = {}; d.juntas.forEach(function (x) { if (x.area === iso.area && x.fl === iso.fl) ja[x.junta] = 1; });
+    var sel = {};
+    var ord = iso.j.map(function (x) { return x[0]; }).sort(function (a, b) { return (parseInt(a, 10) - parseInt(b, 10)) || (a < b ? -1 : 1); });
+    var cor = function (j) {
+      var st = junStatus(iso, j, d), sit = st.app ? st.app.sit : '';
+      if (st.q || sit === 'SOLDADA') return ['#1e8e3e', '#fff'];
+      if (sit === 'RAIZ') return ['#f9a825', '#000'];
+      if (sit === 'PONTEADA') return ['#1565c0', '#fff'];
+      return ['#fff', '#0b2a5b'];
+    };
+    var b = sheet('<h3>Área ' + iso.area + ' · ' + iso.fl + '</h3><p class="small muted" style="margin:-4px 0 8px">' + esc(iso.linha) + ' · Ø ' + String(iso.diam).replace('.', ',') + '" · ' + esc(iso.doc) + ' ' + esc(iso.rev) + '</p>' +
+      '<p class="small" style="margin:0 0 8px">Toque nas juntas feitas hoje. <span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:#1e8e3e;vertical-align:-2px"></span> soldada · <span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:#f9a825;vertical-align:-2px"></span> raiz · <span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:#1565c0;vertical-align:-2px"></span> ponteada · <span style="display:inline-block;width:12px;height:12px;border-radius:50%;border:2px solid #0b2a5b;vertical-align:-3px"></span> pendente</p>' +
+      '<div id="jgrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(62px,1fr));gap:8px;max-height:50vh;overflow:auto;padding:2px"></div>' +
+      '<button class="btn block orange" id="jok" style="margin-top:12px" disabled>Adicionar juntas marcadas</button><button class="btn block ghost" id="jcanc" style="margin-top:8px">Cancelar</button>');
+    var grid = b.querySelector('#jgrid'), ok = b.querySelector('#jok');
+    var desenha = function () {
+      grid.innerHTML = ord.map(function (j) {
+        var c = cor(j), s = sel[j], jaa = ja[j];
+        return '<button data-j="' + esc(j) + '" style="height:56px;border-radius:14px;font-size:18px;font-weight:800;border:3px solid ' + (s ? '#ff6d00' : c[0] === '#fff' ? '#0b2a5b' : c[0]) + ';background:' + c[0] + ';color:' + c[1] + ';position:relative;' + (jaa ? 'opacity:.35' : '') + '">' + esc(j) + (s ? '<span style="position:absolute;top:-8px;right:-6px;background:#ff6d00;color:#fff;border-radius:50%;width:22px;height:22px;font-size:14px;line-height:22px">✓</span>' : '') + '</button>';
+      }).join('');
+      var n = Object.keys(sel).length; ok.disabled = !n; ok.textContent = n ? 'Adicionar ' + n + ' junta(s)' : 'Adicionar juntas marcadas';
+      [].forEach.call(grid.querySelectorAll('[data-j]'), function (bt) {
+        bt.onclick = function () {
+          var j = bt.dataset.j;
+          if (ja[j]) return toast('A junta ' + j + ' já está no RDA de hoje');
+          if (sel[j]) { delete sel[j]; return desenha(); }
+          var st = junStatus(iso, j, d);
+          if (st.q || (st.app && st.app.sit === 'SOLDADA')) {
+            var quem = st.app ? 'lançada como SOLDADA em ' + br(st.app.date) + ' (' + st.app.enc + ')' : 'marcada como soldada no mapa da Qualidade';
+            if (!confirm('Atenção: a junta ' + j + ' já consta ' + quem + '.\n\nLançar mesmo assim (ex.: reparo)?')) return;
+          }
+          sel[j] = 1; desenha();
+        };
+      });
+    };
+    desenha();
+    b.querySelector('#jcanc').onclick = closeSheet;
+    ok.onclick = function () {
+      var sold = S.ultSoldador || '';
+      ord.filter(function (j) { return sel[j]; }).forEach(function (j) {
+        var st = junStatus(iso, j, d), sit = st.app && st.app.sit === 'PONTEADA' ? 'RAIZ' : st.app && st.app.sit === 'RAIZ' ? 'SOLDADA' : '';
+        d.juntas.push({ uid: uid(), area: iso.area, doc: iso.doc, rev: iso.rev, fl: iso.fl, linha: iso.linha, diam: iso.diam, junta: j, sit: sit, soldador: sold, fotos: [] });
+      });
+      // mantém as juntas do mesmo isométrico juntas, em ordem
+      d.juntas.sort(function (a, b) { return a.area === b.area ? (a.fl === b.fl ? (parseInt(a.junta, 10) - parseInt(b.junta, 10)) || (a.junta < b.junta ? -1 : 1) : (a.fl < b.fl ? -1 : 1)) : (a.area < b.area ? -1 : 1); });
+      save(true); closeSheet(); S.view = 'solda'; renderSolda();
+    };
+  }
+
   function trySend(semArm) {
     if (semArm !== true) semArm = false;
     var d = S.draft, falta = [];
@@ -1212,6 +1384,7 @@
     if (d.atividades.some(function (a) { return !a.desc && !a.tipo; })) falta.push('Descrição em todas as atividades');
     if (d.modelo === 'MURO') d.atividades.forEach(function (a) { if (a.tipo && !String(a.fiada || '').trim()) falta.push('Nº da fiada em: ' + MURO_ATIVS[a.tipo - 1]); });
     if ((d.outroOn || d.preenchidoPor) && !String(d.preenchidoPor || '').trim()) falta.push('Nome de quem está preenchendo');
+    junLinhas(d).forEach(function (x) { if (!x.sit) falta.push('Situação da junta ' + x.junta + ' (' + x.fl + ')'); if (!x.soldador) falta.push('Soldador da junta ' + x.junta + ' (' + x.fl + ')'); });
     if (!d.assinatura) falta.push('Assinatura');
     if (falta.length) { sheet('<h3>Falta preencher</h3><div class="alert">' + falta.map(function (f) { return '• ' + esc(f); }).join('<br>') + '</div><button class="btn block" id="okf">Voltar e completar</button>').querySelector('#okf').onclick = closeSheet; return; }
     if (S.me.armacao && !semArm && !armLinhas(d).length) {
