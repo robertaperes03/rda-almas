@@ -61,16 +61,17 @@
   };
   Doc.prototype.getImageProperties = function (d) { return imgSize(d); };
   Doc.prototype.addImage = function (data, fmt, x, y, w, h) { this.pages[this.cur].push({ k: 'img', data: data, x: x, y: y, w: w, h: h }); };
+  Doc.prototype.setLandscape = function () { (this.land = this.land || {})[this.cur] = 1; };
   Doc.prototype.addPage = function () { this.pages.push([]); this.cur = this.pages.length - 1; };
   Doc.prototype.getNumberOfPages = function () { return this.pages.length; };
   Doc.prototype.setPage = function (n) { this.cur = n - 1; };
   Doc.prototype.output = function () {
     var L = this.lib, pdf = this.pdf, fonts = this.fonts, cache = {};
-    var PH = 297 * K;
-    var chain = Promise.resolve();
-    this.pages.forEach(function (ops) {
+    var chain = Promise.resolve(), land = this.land || {};
+    this.pages.forEach(function (ops, idx) {
       chain = chain.then(function () {
-        var pg = pdf.addPage([210 * K, PH]);
+        var PH = (land[idx] ? 210 : 297) * K; // página deitada (paisagem) quando pedida
+        var pg = pdf.addPage([(land[idx] ? 297 : 210) * K, PH]);
         return ops.reduce(function (c, op) {
           return c.then(function () {
             if (op.k === 'rect') {
