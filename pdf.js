@@ -531,4 +531,74 @@
     doc.setPage(end);
     return doc;
   };
+
+  /* ---------- 🔌 Lista de cabos com a situação do lançamento (página deitada) ---------- */
+  // situação de um cabo a partir dos lançamentos: lan (lançado), de / pa (ligado em cada ponta), ff (falta fornecimento)
+  window.caboSit = function (o) {
+    o = o || {};
+    if (o.de && o.pa) return { k: 'lig', t: 'LIGADO', c: [200, 235, 200], cor: '#1e8e3e' };
+    if (o.de || o.pa) return { k: 'lan', t: 'LANÇADO · ligado ' + (o.de ? 'DE' : 'PARA'), c: [255, 243, 160], cor: '#a16207' };
+    if (o.lan) return { k: 'lan', t: 'LANÇADO', c: [255, 243, 160], cor: '#a16207' };
+    if (o.ff) return { k: 'ff', t: 'FALTA FORNECIMENTO', c: [250, 210, 210], cor: '#d93025' };
+    return { k: 'fl', t: 'FALTA LANÇAR', c: null, cor: '#0b2a5b' };
+  };
+  window.buildCabosPdf = function (D, opts, doc) {
+    opts = opts || {};
+    var LW = 297, LH = 210, LCW = LW - 2 * M, LBOT = LH - 9;
+    var p = new Pdf(doc), d = doc, start = newDocPage(doc); d.setLandscape();
+    var cabos = D.cabos || [], st = D.st || {};
+    var ws = [10, 40, 13, 11, 10, 13, 15, 13, 34, 34, 30, 16, 13, 15, 14], RH = 6.2;
+    var CAB = ['ITEM', 'IDENTIFICAÇÃO', 'TENSÃO', 'Nº CABOS', 'Nº COND', 'SEÇÃO mm²', 'ISOLAÇÃO', 'TOTAL (m)', 'DE', 'PARA', 'SITUAÇÃO', 'LANÇADO EM', 'METROS REAIS', 'LIGADO DE', 'LIGADO PARA'];
+    var top = function (cont) {
+      var y = M;
+      p.box(M, y, 36, 15); if (opts.logo) { try { d.addImage(opts.logo, 'JPEG', M + 2, y + 3.5, 32, 8.2); } catch (e) { } }
+      p.box(M + 36, y, 175, 15);
+      p.text('LISTA DE CABOS – CONTROLE DE LANÇAMENTO' + (cont ? ' (continuação)' : ''), M + 36, y + 1.5, 175, 6, { bold: true, size: 10 });
+      p.text(OBRA + (D.doc ? '   ·   ' + D.doc : ''), M + 36, y + 7.5, 175, 6, { bold: true, size: 8 });
+      p.box(M + 211, y, LCW - 211, 15);
+      p.text('Emitido em ' + (opts.emitido || '') + (opts.por ? '  ·  ' + opts.por : ''), M + 211, y, LCW - 211, 15, { bold: true, size: 8, wrap: true });
+      p.y = y + 17;
+    };
+    var cab = function () {
+      var x = M; CAB.forEach(function (t, i) { p.cell(t, x, p.y, ws[i], 8, { bold: true, fill: GRAY, size: 5.8, wrap: true }); x += ws[i]; });
+      p.y += 8;
+    };
+    top(false);
+    // resumo por folha
+    var fls = [], R = {}, tot = { n: 0, lan: 0, lig: 0, fl: 0, ff: 0, m: 0 };
+    cabos.forEach(function (c) {
+      if (!R[c.fl]) { R[c.fl] = { n: 0, lan: 0, lig: 0, fl: 0, ff: 0, m: 0 }; fls.push(c.fl); }
+      var s = window.caboSit(st[c.k]).k, o = st[c.k] || {}, r = R[c.fl];
+      [r, tot].forEach(function (a) { a.n++; a[s]++; if (o.lan && o.lan.m) a.m += Number(o.lan.m) || 0; });
+    });
+    var rw = [90, 22, 26, 26, 30, 30, 30];
+    p.cols([{ t: 'RESUMO POR FOLHA', align: 'left' }, 'CABOS', 'LIGADOS', 'SÓ LANÇADOS', 'FALTA LANÇAR', 'FALTA FORNECIMENTO', 'METROS LANÇADOS'], rw, p.y, 6.5, { bold: true, fill: GRAY, size: 6.5 }); p.y += 6.5;
+    var lin = function (nome, r, b) { p.cols([{ t: nome, align: 'left' }, String(r.n), String(r.lig), String(r.lan), String(r.fl), String(r.ff), r.m ? String(Math.round(r.m)) + ' m' : '–'], rw, p.y, 5.8, { size: 7, bold: b }); p.y += 5.8; };
+    fls.forEach(function (f) { lin(f, R[f]); });
+    lin('TOTAL', tot, true);
+    p.y += 1.5;
+    p.text('Cores: amarelo = lançado  ·  verde = ligado nas duas pontas  ·  vermelho = falta fornecimento  ·  sem cor = falta lançar', M, p.y, LCW, 4.5, { size: 6.5, align: 'left', color: [80, 80, 80] });
+    p.y += 5.5;
+    var flAt = null;
+    var linha = function (c) {
+      var o = st[c.k] || {}, s = window.caboSit(o);
+      if (p.y + RH > LBOT) { d.addPage(); d.setLandscape(); top(true); cab(); }
+      if (c.fl !== flAt) {
+        if (p.y + RH * 3 > LBOT) { d.addPage(); d.setLandscape(); top(true); }
+        flAt = c.fl; p.cell(c.fl, M, p.y, LCW, 6, { bold: true, fill: [11, 42, 91], color: [255, 255, 255], size: 8, align: 'left' }); p.y += 6; cab();
+      }
+      var dd = function (v) { return v && v.d ? br(v.d) : ''; };
+      var cells = [c.item, { t: c.id, bold: true, align: 'left' }, c.tensao, c.ncab, c.ncond, c.secao, c.isol, c.total, { t: c.de, align: 'left', size: 5.4 }, { t: c.para, align: 'left', size: 5.4 },
+        { t: s.t, bold: true, size: 5.4 }, dd(o.lan) || (o.de || o.pa ? '' : ''), o.lan && o.lan.m ? String(o.lan.m) : '', dd(o.de), dd(o.pa)];
+      var x = M; cells.forEach(function (v, i) { var co = typeof v === 'object' ? v : { t: v }; p.cell(String(co.t == null ? '' : co.t).replace(/\n/g, ' '), x, p.y, ws[i], RH, { size: co.size || 6, bold: co.bold, align: co.align, fill: s.c }); x += ws[i]; });
+      p.y += RH;
+      var ob = [o.lan && o.lan.obs, o.ff && o.ff.obs].filter(Boolean).join(' · ');
+      if (ob) { if (p.y + 4.5 > LBOT) { d.addPage(); d.setLandscape(); top(true); cab(); } p.cell('Obs.: ' + ob, M + ws[0], p.y, LCW - ws[0], 4.5, { size: 5.6, align: 'left', color: [70, 70, 70] }); p.y += 4.5; }
+    };
+    cabos.forEach(linha);
+    var end = d.getNumberOfPages();
+    for (var i = start; i <= end; i++) { d.setPage(i); d.setFont('helvetica', 'normal'); d.setFontSize(6.5); d.setTextColor(90); d.text('Lista de cabos – controle de lançamento  ·  ' + (opts.por || '') + '   ·   Página ' + (i - start + 1) + ' de ' + (end - start + 1), LW / 2, LH - 4, { align: 'center' }); }
+    d.setPage(end);
+    return doc;
+  };
 })();
