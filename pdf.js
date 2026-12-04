@@ -2,6 +2,22 @@
 (function () {
   'use strict';
   var W = 210, H = 297, M = 8, CW = W - 2 * M, BOT = H - 10;
+  // horário sempre "hh:mm" (a planilha às vezes devolve "1899-12-30T21:36:28.000Z" no lugar de 18:30)
+  function hmx(v) {
+    if (v == null || v === '') return '';
+    if (Object.prototype.toString.call(v) === '[object Date]') { if (isNaN(v.getTime())) return ''; v = v.toISOString(); }
+    v = String(v).trim().replace(/^'/, '');
+    var p2 = function (n) { return ('0' + n).slice(-2); };
+    var m = v.match(/^(\d{1,2}):(\d{2})/); if (m) return p2(m[1]) + ':' + m[2];
+    m = v.match(/^(\d{4})-\d{2}-\d{2}T(\d{2}):(\d{2}):(\d{2})/);
+    if (m && +m[1] < 1910) { // hora "pura" da planilha: o fuso antigo (LMT) deixa segundos quebrados
+      var s = (+m[2]) * 3600 + (+m[3]) * 60 + (+m[4]), offs = [11188, 11568, 11636, 9240, 9244, 10800, 7200];
+      for (var i = 0; i < offs.length; i++) { var x = ((s - offs[i]) % 86400 + 86400) % 86400; if (x % 60 === 0) return p2(Math.floor(x / 3600)) + ':' + p2(Math.floor(x % 3600 / 60)); }
+    }
+    if (m) { var dt = new Date(v); if (!isNaN(dt.getTime())) return p2(dt.getHours()) + ':' + p2(dt.getMinutes()); }
+    m = v.match(/\b(\d{2}):(\d{2}):\d{2} GMT/); if (m) return m[1] + ':' + m[2];
+    return v;
+  }
   var NAVY = [11, 42, 91], GRAY = [217, 217, 217], LGRAY = [242, 242, 242];
   var OBRA = 'PABH 059 25 - AURA MINERALS - BRITAGEM - ALMAS-TO';
   var MURO = ['MONTAGEM DAS ESCAMAS', 'ALINHAMENTO DAS ESCAMAS', 'REATERRO E COMPACTAÇÃO - 1ª CAMADA', 'LANÇAMENTO DE BRITA - 1ª CAMADA',
@@ -94,7 +110,7 @@
     for (var i = 0; i < n; i++) {
       var t = team[i] || {};
       ensure(p, rh, r, null, '');
-      var ini = t.inicio || (t.nome && !r.branco ? '-' : ':'), fim = t.termino || (t.nome && !r.branco ? '-' : ':');
+      var ini = hmx(t.inicio) || (t.nome && !r.branco ? '-' : ':'), fim = hmx(t.termino) || (t.nome && !r.branco ? '-' : ':');
       var row = muro ? [i + 1, t.chapa || '-', { t: t.nome || '', align: 'center' }, { t: t.funcao || '', align: 'center' }, { t: t.status || '', bold: true, size: 6 }, ini, fim]
         : [i + 1, t.chapa || '-', { t: t.nome || '', align: 'left' }, { t: t.funcao || '', align: 'left' }, ini, fim, { t: t.status || '', bold: true, size: 6.3, color: t.status && t.status !== 'PRESENTE' ? [190, 30, 30] : [0, 0, 0] }];
       p.cols(row, widths, p.y, rh, { size: rh < 4.2 ? 6.2 : 6.8 });
@@ -295,7 +311,7 @@
     // descrição dos serviços (linhas pautadas)
     var tipo = h.tipo === 'ESCALA' ? 'Escala (dia não útil)' : 'Extensão de horário';
     d.setFont('helvetica', 'normal'); d.setFontSize(8.5);
-    var txt = h.branco ? [] : [tipo + '  ·  Horário: ' + (h.ini || '') + ' às ' + (h.fim || '')].concat(d.splitTextToSize(String(h.motivo || ''), CW - 6));
+    var txt = h.branco ? [] : [tipo + '  ·  Horário: ' + hmx(h.ini) + ' às ' + hmx(h.fim)].concat(d.splitTextToSize(String(h.motivo || ''), CW - 6));
     var LH = 6, nl = Math.max(6, txt.length);
     ensure(p, 6 + nl * LH + 32, { numero: 'Permissão', date: h.date });
     p.cell('Descrição dos serviços a serem executados:', M, p.y, CW, 5.5, { bold: true, size: 8.5 }); p.y += 5.5;
@@ -323,7 +339,7 @@
     opts = opts || {};
     var start = newDocPage(doc), p = new Pdf(doc);
     p.ctx = { titulo: 'ESCALA HORA EXTRA' };
-    var horarios = {}; pedidos.forEach(function (h) { horarios[h.ini + ' às ' + h.fim] = 1; });
+    var horarios = {}; pedidos.forEach(function (h) { horarios[hmx(h.ini) + ' às ' + hmx(h.fim)] = 1; });
     var hk = Object.keys(horarios);
     p.y = simpleHeader(p, 'LISTA NOMINAL DE HORA EXTRA', 'Data da atividade:\n' + br(date), opts.logo);
     p.cols([{ t: 'Horário:', bold: true }, hk.length === 1 ? hk[0] : 'conforme lista abaixo', { t: 'Pessoas:', bold: true }, String(pedidos.reduce(function (a, h) { return a + (h.pessoas || []).length; }, 0))], [30, 90, 30, CW - 150], p.y, 6, { size: 8 }); p.y += 8;
@@ -341,7 +357,7 @@
     pedidos.forEach(function (h) {
       (h.pessoas || []).forEach(function (x) {
         i++;
-        row([i, x.chapa, { t: x.nome, align: 'left', size: 6.2 }, { t: x.funcao || '', size: 5.6 }, x.mo || '', { t: h.curto || h.enc, size: 5.8 }, { t: h.disciplina || '', size: 5.6 }, { t: (x.ini || h.ini) + ' às ' + (x.fim || h.fim), size: 6 }, '', '', '']);
+        row([i, x.chapa, { t: x.nome, align: 'left', size: 6.2 }, { t: x.funcao || '', size: 5.6 }, x.mo || '', { t: h.curto || h.enc, size: 5.8 }, { t: h.disciplina || '', size: 5.6 }, { t: hmx(x.ini || h.ini) + ' às ' + hmx(x.fim || h.fim), size: 6 }, '', '', '']);
       });
     });
     while (i < 25) { i++; row([i, '-', '', '', '', '', '', '', '', '', '']); }
