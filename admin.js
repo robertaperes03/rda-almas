@@ -572,7 +572,7 @@
       j.pessoas.forEach(function (p) { if (p.enc && p.enc !== j.livre && p.enc !== 'DESLIGADO') (eq[p.enc] = eq[p.enc] || []).push(p); });
       var nomes = Object.keys(encs).filter(function (n) { return encs[n].ativo !== false; }).sort(function (a, c) { return (encs[c].papel ? 1 : 0) - (encs[a].papel ? 1 : 0) || a.localeCompare(c); });
       var b = sheetUI('<h3>🖨 Em branco para imprimir</h3><p class="small muted">Para o encarregado que ainda preenche no papel. Sai com <b>nome, supervisor e a equipe atual</b> já impressos (o encarregado em primeiro) e o resto em branco, numa folha só.</p>' +
-        '<label class="f">O que imprimir</label><select id="rbt"><option value="rda">RDA em branco</option><option value="he">Escala / permissão de hora extra em branco</option><option value="ambos">Os dois</option><option value="juntas">Só o formulário de solda de juntas</option></select><p class="small muted" style="margin-top:4px">Para quem tem 🔥 Solda de juntas, o RDA em branco já sai com a folha de solda de juntas.</p>' +
+        '<label class="f">O que imprimir</label><select id="rbt"><option value="rda">RDA em branco</option><option value="he">Escala / permissão de hora extra em branco</option><option value="ambos">Os dois</option><option value="juntas">Só o formulário de solda de juntas</option></select><p class="small muted" style="margin-top:4px">Quem tem 🔥 Solda de juntas e faz RDA no papel (ex.: Nilton) recebe o RDA com a tabela de juntas no lugar das atividades. Quem faz pelo app recebe a folha de solda separada.</p>' +
         '<label class="f">Buscar encarregado</label><input id="rbq" placeholder="Digite parte do nome">' +
         '<div id="rbl" style="max-height:46vh;overflow:auto;margin-top:6px"></div>' +
         '<label class="f">Folhas por encarregado</label><input type="number" id="rbn" min="1" max="31" value="1"><p class="small muted" style="margin-top:4px">Ex.: 6 para levar a semana toda impressa.</p>' +
@@ -600,11 +600,11 @@
               var rank = function (p) { var pn = norm(p.nome); if (pn === norm(n) || tk.every(function (w) { return (' ' + pn + ' ').indexOf(' ' + w + ' ') >= 0; })) return 0; return /ENCARREG/.test(norm(p.funcao)) ? 1 : 2; };
               var team = (eq[n] || []).slice().sort(function (a, c) { return rank(a) - rank(c) || String(a.nome).localeCompare(c.nome); })
                 .map(function (p) { return { chapa: p.chapa, nome: p.nome, funcao: p.funcao }; });
-              var r = { branco: true, impressoEm: hoje, date: '', enc: n, disciplina: e.disciplina || '', supervisor: e.supervisor || '', modelo: e.modelo || 'PADRAO', team: team, clima: {} };
+              var r = { branco: true, impressoEm: hoje, date: '', enc: n, disciplina: e.disciplina || '', supervisor: e.supervisor || '', modelo: e.modelo || 'PADRAO', team: team, clima: {}, juntasRda: !!(e.solda && e.papel) }; // solda no papel: juntas no lugar das atividades
               var hp = { branco: true, impressoEm: hoje, enc: n, supervisor: e.supervisor || '', equipe: team, pessoas: [] };
               for (var k = 0; k < cop; k++) {
                 if (tipo === 'rda' || tipo === 'ambos') window.buildRdaPdf(JSON.parse(JSON.stringify(r)), { logo: logo }, doc);
-                if ((tipo === 'rda' || tipo === 'ambos') && e.solda || tipo === 'juntas') window.buildJuntasBrancoPdf({ enc: n, supervisor: e.supervisor || '', impressoEm: hoje, linhas: [], soldadores: team.filter(function (p) { return /SOLDAD/.test(norm(p.funcao)); }).map(function (p) { return p.nome; }) }, { logo: logo }, doc);
+                if ((tipo === 'rda' || tipo === 'ambos') && e.solda && !e.papel || tipo === 'juntas') window.buildJuntasBrancoPdf({ enc: n, supervisor: e.supervisor || '', impressoEm: hoje, linhas: [], soldadores: team.filter(function (p) { return /SOLDAD/.test(norm(p.funcao)); }).map(function (p) { return p.nome; }) }, { logo: logo }, doc);
                 if (tipo === 'he' || tipo === 'ambos') window.buildPermissaoPdf(hp, { logo: logo }, doc);
               }
             });
