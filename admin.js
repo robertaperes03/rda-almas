@@ -1148,18 +1148,18 @@
       var dias = {}; pend.forEach(function (h) { dias[h.date] = (dias[h.date] || 0) + 1; });
       document.getElementById('hepend').innerHTML = Object.keys(dias).length ? '<div class="alert" style="margin:12px 0 0">Aguardando sua aprovação em outros dias: ' + Object.keys(dias).sort().map(function (d) { return '<button class="link" data-gd="' + d + '">' + br(d).slice(0, 5) + ' (' + dias[d] + ')</button>'; }).join(' · ') + '</div>' : '';
       [].forEach.call(document.querySelectorAll('[data-gd]'), function (b) { b.onclick = function () { A.heDate = b.dataset.gd; horasExtras(); }; });
-      var nPes = dia.reduce(function (a, h) { return a + (h.status !== 'REPROVADO' ? (h.pessoas || []).length : 0); }, 0);
+      var nPes = dia.reduce(function (a, h) { return a + (h.status !== 'REPROVADO' && h.status !== 'CANCELADO' ? (h.pessoas || []).length : 0); }, 0);
       var h = '<div class="kpis"><div><b>' + dia.length + '</b><small>pedidos</small></div><div><b>' + dia.filter(function (x) { return x.status === 'PENDENTE'; }).length + '</b><small>a aprovar</small></div><div><b>' + nPes + '</b><small>pessoas</small></div></div>';
       h += '<div class="card"><div class="card-h"><h2>' + DIAS_EXT[dow(A.heDate)] + ', ' + br(A.heDate) + '</h2></div>' +
         '<div class="row" style="flex-wrap:wrap;margin-bottom:8px"><button class="btn sm ok" id="apall">✓ Aprovar todos pendentes</button><button class="btn sm" id="pdfperm">📄 Permissões do dia num PDF só</button><button class="btn sm" id="zipperm">🗂 Permissões do dia em PDFs separados (.zip)</button><button class="btn sm ghost" id="pdfesc">📄 Lista nominal do dia</button><button class="btn sm ghost" id="xlsesc">📊 Lista nominal do dia (Excel)</button><button class="btn sm ghost" id="xlsper">📊 Lista nominal por período (Excel)</button></div>';
       h += dia.map(function (x) {
-        var stc = x.status === 'APROVADO' ? 'background:#e8f5ec;color:#11602a' : x.status === 'REPROVADO' ? 'background:#fde7e5;color:#d93025' : 'background:#eef1f6;color:#0b2a5b';
+        var stc = x.status === 'APROVADO' ? 'background:#e8f5ec;color:#11602a' : x.status === 'REPROVADO' || x.status === 'CANCELADO' ? 'background:#fde7e5;color:#d93025' : 'background:#eef1f6;color:#0b2a5b';
         return '<div class="ativ"><div class="ah"><b>' + esc(x.enc) + '</b><span class="tag" style="' + stc + '">' + esc(x.status) + '</span></div>' +
           '<div class="small">' + esc(x.tipo === 'ESCALA' ? 'Escala (dia não útil)' : 'Extensão de horário') + ' · <b>' + esc(x.ini) + ' às ' + esc(x.fim) + '</b> · ' + (x.pessoas || []).length + ' pessoa(s)' + (x.area ? ' · ' + esc(x.area) : '') + '</div>' +
           '<div class="small muted">Pedido em ' + esc(String(x.pedidoEm || '').slice(0, 16)) + ' · ' + (x.noPrazo ? 'no prazo' : '<b style="color:var(--bad)">FORA DO PRAZO</b>') + '</div>' +
           '<div class="small" style="margin:6px 0">' + esc(x.motivo || '') + '</div><details><summary class="link">Ver pessoas</summary><div class="small">' + (x.pessoas || []).map(function (p) { return esc(p.chapa + ' – ' + p.nome + ' (' + (p.funcao || '') + ')'); }).join('<br>') + '</div></details>' +
           (x.obsAdmin ? '<div class="small muted">Obs.: ' + esc(x.obsAdmin) + '</div>' : '') +
-          '<div class="row" style="margin-top:8px"><button class="btn sm ok" data-ap="' + esc(x.id) + '">Aprovar</button><button class="btn sm danger" data-rp="' + esc(x.id) + '">Reprovar</button><button class="btn sm ghost" data-pp="' + esc(x.id) + '">PDF</button><button class="btn sm ghost" data-ed="' + esc(x.id) + '">✏️ Editar</button></div>' +
+          '<div class="row" style="margin-top:8px"><button class="btn sm ok" data-ap="' + esc(x.id) + '">Aprovar</button><button class="btn sm danger" data-rp="' + esc(x.id) + '">Reprovar</button><button class="btn sm ghost" data-pp="' + esc(x.id) + '">PDF</button><button class="btn sm ghost" data-ed="' + esc(x.id) + '">✏️ Editar</button>' + (x.status === 'APROVADO' ? '<button class="btn sm" data-cx="' + esc(x.id) + '">🌧 Não aconteceu / ajustar</button>' : '') + '</div>' +
           (x.editadoEm ? '<div class="small muted" style="margin-top:4px">✏️ Corrigido por ' + esc(x.editadoPor || 'administração') + ' em ' + esc(br(String(x.editadoEm).slice(0, 10)).slice(0, 5) + ' ' + String(x.editadoEm).slice(11, 16)) + '</div>' : '') + '</div>';
       }).join('') + (dia.length ? '' : '<p class="empty">Nenhum pedido para este dia</p>') + '</div>';
       document.getElementById('helst').innerHTML = h;
@@ -1171,6 +1171,31 @@
       };
       [].forEach.call(document.querySelectorAll('[data-ap]'), function (b) { b.onclick = function () { decide([b.dataset.ap], 'APROVADO'); }; });
       [].forEach.call(document.querySelectorAll('[data-rp]'), function (b) { b.onclick = function () { decide([b.dataset.rp], 'REPROVADO'); }; });
+      // hora extra aprovada que não aconteceu (ex.: chuva): cancela, ou ajusta até que horas ficaram
+      [].forEach.call(document.querySelectorAll('[data-cx]'), function (bt) {
+        bt.onclick = function () {
+          var x = dia.filter(function (h) { return h.id === bt.dataset.cx; })[0]; if (!x) return;
+          var u = sheetUI('<h3>🌧 Hora extra não aconteceu</h3><p class="small muted">' + esc(x.enc) + ' · ' + (x.tipo === 'ESCALA' ? 'escala' : 'extensão') + ' de ' + br(x.date) + ', ' + esc(x.ini) + ' às ' + esc(x.fim) + ' · ' + (x.pessoas || []).length + ' pessoa(s). O encarregado é avisado e o horário no RDA dele se corrige sozinho (ele só precisa reenviar o RDA).</p>' +
+            '<label class="f">Motivo</label><input id="cx_m" value="Chuva">' +
+            '<label class="chk" style="margin-top:12px"><input type="radio" name="cx" value="C" checked> <span><b>Ninguém ficou</b> – cancelar a hora extra (sai das permissões e listas)</span></label>' +
+            '<label class="chk"><input type="radio" name="cx" value="A"> <span><b>Ficaram só uma parte</b> – informe até que horas ficaram:</span></label><input type="time" id="cx_f" value="' + esc(x.fim) + '" style="max-width:180px;margin-left:34px">' +
+            '<div class="row" style="margin-top:14px"><button class="btn ghost" id="cx_no">Voltar</button><button class="btn danger" id="cx_ok">Confirmar</button></div>');
+          u.querySelector('#cx_f').onfocus = function () { u.querySelector('input[name=cx][value=A]').checked = true; };
+          u.querySelector('#cx_no').onclick = closeUI;
+          u.querySelector('#cx_ok').onclick = function () {
+            var mot = u.querySelector('#cx_m').value.trim(), modo = u.querySelector('input[name=cx]:checked').value;
+            if (modo === 'C') {
+              closeUI(); busy('Cancelando…');
+              return api('admin_heDecide', { ids: [x.id], status: 'CANCELADO', obs: mot }).then(function () { done('Hora extra cancelada ✓ O encarregado foi avisado.'); horasExtras(); }).catch(function (e) { done('Erro: ' + e.message); });
+            }
+            var f = u.querySelector('#cx_f').value;
+            if (!f || f <= x.ini) return done('Se não ficou depois das ' + x.ini + ', use "Ninguém ficou"');
+            if (f >= x.fim) return done('Informe um horário antes das ' + x.fim);
+            closeUI(); busy('Ajustando…');
+            api('admin_heEdit', { id: x.id, he: { date: x.date, tipo: x.tipo, ini: x.ini, fim: f, turno: x.turno, area: x.area || '', motivo: x.motivo || '', pessoas: x.pessoas || [] }, msg: 'Hora extra encerrada às ' + f + (mot ? ' (' + mot + ')' : '') }).then(function () { done('Ajustado ✓ O encarregado foi avisado.'); horasExtras(); }).catch(function (e) { done('Erro: ' + e.message); });
+          };
+        };
+      });
       document.getElementById('apall').onclick = function () { var ids = dia.filter(function (x) { return x.status === 'PENDENTE'; }).map(function (x) { return x.id; }); if (!ids.length) return done('Nada pendente neste dia'); if (confirm('Aprovar ' + ids.length + ' pedido(s) de ' + br(A.heDate) + '?')) decide(ids, 'APROVADO'); };
       var permPdf = function (lista, nome) {
         if (!lista.length) return done('Nenhum pedido');
@@ -1189,7 +1214,7 @@
       [].forEach.call(document.querySelectorAll('#helst [data-ed]'), function (b) { b.onclick = function () { heEditar(dia.filter(function (y) { return y.id === b.dataset.ed; })[0]); }; });
       [].forEach.call(document.querySelectorAll('[data-pp]'), function (b) { b.onclick = function () { var x = dia.filter(function (y) { return y.id === b.dataset.pp; })[0]; permPdf([x], A.heDate + ' - Permissão HE - ' + (x.curto || x.enc) + '.pdf'); }; });
       document.getElementById('zipperm').onclick = function () {
-        var lista = dia.filter(function (x) { return x.status !== 'REPROVADO'; });
+        var lista = dia.filter(function (x) { return x.status !== 'REPROVADO' && x.status !== 'CANCELADO'; });
         if (!lista.length) return done('Nenhum pedido');
         var arqs = [], usados = {}, i = 0;
         prepPdf().then(function (logo) {
@@ -1213,7 +1238,7 @@
           done(arqs.length + ' PDFs no .zip ✓');
         }).catch(function (e) { done('Erro: ' + e.message); });
       };
-      document.getElementById('pdfperm').onclick = function () { permPdf(dia.filter(function (x) { return x.status !== 'REPROVADO'; }), A.heDate + ' - Permissões de hora extra.pdf'); };
+      document.getElementById('pdfperm').onclick = function () { permPdf(dia.filter(function (x) { return x.status !== 'REPROVADO' && x.status !== 'CANCELADO'; }), A.heDate + ' - Permissões de hora extra.pdf'); };
       document.getElementById('xlsesc').onclick = function () {
         var ap = dia.filter(function (x) { return x.status === 'APROVADO'; });
         if (!ap.length) return done('Nenhum pedido aprovado neste dia');
