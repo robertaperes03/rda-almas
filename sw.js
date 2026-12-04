@@ -1,7 +1,7 @@
 // Guarda o aplicativo no celular para abrir sem internet.
-var CACHE = 'rda-almas-v36';
+var CACHE = 'rda-almas-v37';
 importScripts('config.js');
-var SHELL = ['./', 'index.html', 'style.css', 'config.js', 'db.js', 'app.js', 'admin.js', 'pdf.js', 'logo.jpg', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest', 'admin.html', 'manifest-admin.webmanifest', 'pdf-lib.min.js', 'pdfa.js', 'jszip.min.js', 'xlsxw.js', 'xlsxr.js', 'juntas.json'];
+var SHELL = ['./', 'index.html', 'style.css', 'config.js', 'db.js', 'app.js', 'admin.js', 'pdf.js', 'logo.jpg', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest', 'admin.html', 'manifest-admin.webmanifest', 'pdf-lib.min.js', 'pdfa.js', 'jszip.min.js', 'xlsxw.js', 'xlsxr.js', 'juntas.json', 'suportes.json'];
 var LAZY = ['pdf-lib.min.js', 'pdfa.js', 'jszip.min.js', 'xlsxw.js'];
 
 self.addEventListener('install', function (e) {
