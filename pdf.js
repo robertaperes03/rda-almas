@@ -274,6 +274,30 @@
     });
     p.cols([{ t: 'TOTAL: ' + ls.length + ' junta(s)  ·  soldadas ' + n.SOLDADA + '  ·  raiz ' + n.RAIZ + '  ·  ponteadas ' + n.PONTEADA + '  ·  polegadas soldadas (Ø × juntas): ' + nfmt(pol, 1), bold: true, align: 'left' }], [CW], p.y, RH, { size: 7.2, fill: LGRAY }); p.y += RH;
   }
+  /** Formulário de solda de juntas para preencher no papel (em branco ou com as juntas pendentes dos isométricos escolhidos) */
+  window.buildJuntasBrancoPdf = function (r, opts, doc) {
+    opts = opts || {};
+    var start = newDocPage(doc), p = new Pdf(doc), d = doc, ls = (r.linhas || []).slice();
+    var ws = [12, 34, 42, 10, 14, 9, 9, 9, 41, 14], RH = 7.2;
+    var top = function (cont) {
+      p.y = simpleHeader(p, 'SOLDA DE JUNTAS – TUBULAÇÃO' + (cont ? ' (continuação)' : ''), 'DATA:  ____/____/______', opts.logo);
+      p.cols([{ t: 'SUPERVISOR', bold: true, align: 'left' }, { t: r.supervisor || '', align: 'left' }, { t: 'Nº RDA', bold: true }, ''], [36, 92, 22, 44], p.y, 6, { size: 7.5 }); p.y += 6;
+      p.cols([{ t: 'ENCARREGADO', bold: true, align: 'left' }, { t: r.enc || '', align: 'left' }], [36, 158], p.y, 6, { size: 7.5 }); p.y += 6;
+      p.cols([{ t: 'SITUAÇÃO: marque um X em  P = ponteada   ·   R = raiz   ·   S = soldada.   Use uma linha por junta.', align: 'left', size: 6.8 }], [CW], p.y, 5.5, { size: 6.8, fill: LGRAY }); p.y += 7.5;
+      p.cols(['ÁREA', 'ISOMÉTRICO / FOLHA', 'LINHA', 'Ø (pol)', 'JUNTA', 'P', 'R', 'S', 'SOLDADOR', 'DATA'], ws, p.y, 8, { bold: true, fill: GRAY, size: 6.3, wrap: true }); p.y += 8;
+    };
+    top(false);
+    var linha = function (x) {
+      if (p.y + RH > BOT - 4) { d.addPage(); top(true); }
+      var cells = x ? [x.area || '', (x.doc || '') + ' ' + (x.fl || '') + ' ' + (x.rev || ''), x.linha || '', String(x.diam || '').replace('.', ','), { t: x.junta || '', bold: true }, '', '', '', '', ''] : ['', '', '', '', '', '', '', '', '', ''];
+      p.cols(cells.map(function (c, i) { return typeof c === 'object' ? c : { t: c, wrap: i === 1 || i === 2, size: i === 1 || i === 2 ? 5.6 : 7 }; }), ws, p.y, RH, { size: 7 }); p.y += RH;
+    };
+    ls.forEach(linha);
+    var vazias = r.vazias == null ? 999 : r.vazias, n = 0;
+    while (n < vazias && p.y + RH <= BOT - 4) { linha(null); n++; }
+    pageFooter(doc, start, 'Solda de juntas – formulário de campo  ·  ' + (r.enc || '') + '  ·  impresso em ' + (r.impressoEm || ''));
+    return doc;
+  };
   window.temJuntas = function (r) { return !!(r && (r.juntas || []).some(function (x) { return x.junta; })); };
   window.temArmacao = function (r) { return !!(r && r.armacao && r.armacao.length); };
   /** Relatório de armação separado (um por RDA) */
