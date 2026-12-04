@@ -186,3 +186,5 @@ table.ctl td.na{color:#b6c0cf}
 .rlist button small{display:block;color:var(--muted);font-weight:400;margin-top:2px}
 
 .hebig.armbig{background:linear-gradient(135deg,#00695c,#26a69a);box-shadow:0 4px 14px #00695c55}
+
+.tbl{border-collapse:collapse}.tbl th,.tbl td{border-bottom:1px solid #e3e7ef;padding:5px 6px;text-align:left;vertical-align:top}.tbl th{background:#f3f5f9;font-size:12px;position:sticky;top:0}
