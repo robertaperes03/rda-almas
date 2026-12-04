@@ -252,6 +252,29 @@
     while (p.y + RH * 2 <= BOT - RH && ls.length < 999) { linha(null); if (p.y + RH * 2 > BOT - RH) break; }
     p.cols([{ t: 'TOTAL', bold: true, align: 'right' }, { t: nfmt(tot, 2), bold: true }, ''], [ws[0] + ws[1] + ws[2] + ws[3] + ws[4], ws[5], ws[6]], p.y, RH, { size: 7.5, fill: LGRAY }); p.y += RH;
   }
+  /* ---------- Solda de juntas (tubulação) ---------- */
+  function junPages(p, r, logo) {
+    var d = p.d, ls = (r.juntas || []).filter(function (x) { return x.junta; });
+    var ws = [14, 50, 13, 44, 12, 15, 18, 28], RH = 6.4;
+    var top = function (cont) {
+      p.y = simpleHeader(p, 'SOLDA DE JUNTAS – TUBULAÇÃO' + (cont ? ' (continuação)' : ''), 'DATA:  ' + br(r.date), logo);
+      p.cols([{ t: 'SUPERVISOR', bold: true, align: 'left' }, { t: r.supervisor || '', align: 'left' }, { t: 'Nº RDA', bold: true }, r.numero || ''], [36, 92, 22, 44], p.y, 6, { size: 7.5 }); p.y += 6;
+      p.cols([{ t: 'ENCARREGADO', bold: true, align: 'left' }, { t: r.enc || '', align: 'left' }], [36, 158], p.y, 6, { size: 7.5 }); p.y += 6;
+      p.y += 2;
+      p.cols(['ÁREA', 'ISOMÉTRICO / REV', 'FOLHA', 'LINHA', 'Ø (pol)', 'JUNTA', 'SITUAÇÃO', 'SOLDADOR'], ws, p.y, 8, { bold: true, fill: GRAY, size: 6.3, wrap: true }); p.y += 8;
+    };
+    top(false);
+    var pol = 0, n = { SOLDADA: 0, RAIZ: 0, PONTEADA: 0 };
+    ls.forEach(function (x) {
+      if (p.y + RH > BOT - RH * 2) { d.addPage(); top(true); }
+      var cells = [x.area || '', (x.doc || '') + ' ' + (x.rev || ''), x.fl || '', x.linha || '', String(x.diam || '').replace('.', ','), x.junta || '', x.sit || '', x.soldador || ''];
+      var h = Math.max(RH, Math.max(p.lines(cells[3], ws[3], 6.3), p.lines(cells[7], ws[7], 6.3)) * 3 + 1.5);
+      p.cols(cells.map(function (c, i) { return { t: c, wrap: i === 1 || i === 3 || i === 7, bold: i === 5 }; }), ws, p.y, h, { size: 6.5 }); p.y += h;
+      n[x.sit] = (n[x.sit] || 0) + 1; if (x.sit === 'SOLDADA') pol += Number(x.diam) || 0;
+    });
+    p.cols([{ t: 'TOTAL: ' + ls.length + ' junta(s)  ·  soldadas ' + n.SOLDADA + '  ·  raiz ' + n.RAIZ + '  ·  ponteadas ' + n.PONTEADA + '  ·  polegadas soldadas (Ø × juntas): ' + nfmt(pol, 1), bold: true, align: 'left' }], [CW], p.y, RH, { size: 7.2, fill: LGRAY }); p.y += RH;
+  }
+  window.temJuntas = function (r) { return !!(r && (r.juntas || []).some(function (x) { return x.junta; })); };
   window.temArmacao = function (r) { return !!(r && r.armacao && r.armacao.length); };
   /** Relatório de armação separado (um por RDA) */
   window.buildArmacaoPdf = function (r, opts, doc) {
@@ -413,6 +436,7 @@
     paralTable(p, r, ctx, muro, paN);
     signBlock(p, r, opts.assinatura, ctx);
     if (r.armacao && r.armacao.length) { doc.addPage(); p.y = M; armPages(p, r, opts.logo); }
+    if (window.temJuntas(r)) { doc.addPage(); p.y = M; junPages(p, r, opts.logo); }
     photoPages(p, r, opts.fotos, ctx);
     // rodapé apenas nas páginas deste RDA
     var end = doc.getNumberOfPages();
