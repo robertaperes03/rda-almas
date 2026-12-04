@@ -572,7 +572,7 @@
       j.pessoas.forEach(function (p) { if (p.enc && p.enc !== j.livre && p.enc !== 'DESLIGADO') (eq[p.enc] = eq[p.enc] || []).push(p); });
       var nomes = Object.keys(encs).filter(function (n) { return encs[n].ativo !== false; }).sort(function (a, c) { return (encs[c].papel ? 1 : 0) - (encs[a].papel ? 1 : 0) || a.localeCompare(c); });
       var b = sheetUI('<h3>🖨 Em branco para imprimir</h3><p class="small muted">Para o encarregado que ainda preenche no papel. Sai com <b>nome, supervisor e a equipe atual</b> já impressos (o encarregado em primeiro) e o resto em branco, numa folha só.</p>' +
-        '<label class="f">O que imprimir</label><select id="rbt"><option value="rda">RDA em branco</option><option value="he">Escala / permissão de hora extra em branco</option><option value="ambos">Os dois</option></select>' +
+        '<label class="f">O que imprimir</label><select id="rbt"><option value="rda">RDA em branco</option><option value="he">Escala / permissão de hora extra em branco</option><option value="ambos">Os dois</option><option value="juntas">Só o formulário de solda de juntas</option></select><p class="small muted" style="margin-top:4px">Para quem tem 🔥 Solda de juntas, o RDA em branco já sai com a folha de solda de juntas.</p>' +
         '<label class="f">Buscar encarregado</label><input id="rbq" placeholder="Digite parte do nome">' +
         '<div id="rbl" style="max-height:46vh;overflow:auto;margin-top:6px"></div>' +
         '<label class="f">Folhas por encarregado</label><input type="number" id="rbn" min="1" max="31" value="1"><p class="small muted" style="margin-top:4px">Ex.: 6 para levar a semana toda impressa.</p>' +
@@ -603,11 +603,12 @@
               var r = { branco: true, impressoEm: hoje, date: '', enc: n, disciplina: e.disciplina || '', supervisor: e.supervisor || '', modelo: e.modelo || 'PADRAO', team: team, clima: {} };
               var hp = { branco: true, impressoEm: hoje, enc: n, supervisor: e.supervisor || '', equipe: team, pessoas: [] };
               for (var k = 0; k < cop; k++) {
-                if (tipo !== 'he') window.buildRdaPdf(JSON.parse(JSON.stringify(r)), { logo: logo }, doc);
-                if (tipo !== 'rda') window.buildPermissaoPdf(hp, { logo: logo }, doc);
+                if (tipo === 'rda' || tipo === 'ambos') window.buildRdaPdf(JSON.parse(JSON.stringify(r)), { logo: logo }, doc);
+                if ((tipo === 'rda' || tipo === 'ambos') && e.solda || tipo === 'juntas') window.buildJuntasBrancoPdf({ enc: n, supervisor: e.supervisor || '', impressoEm: hoje, linhas: [] }, { logo: logo }, doc);
+                if (tipo === 'he' || tipo === 'ambos') window.buildPermissaoPdf(hp, { logo: logo }, doc);
               }
             });
-            return doc.save((tipo === 'he' ? 'Escala HE em branco - ' : tipo === 'ambos' ? 'RDA e escala HE em branco - ' : 'RDA em branco - ') + (es.length === 1 ? es[0] : es.length + ' encarregados') + '.pdf');
+            return doc.save((tipo === 'juntas' ? 'Solda de juntas em branco - ' : tipo === 'he' ? 'Escala HE em branco - ' : tipo === 'ambos' ? 'RDA e escala HE em branco - ' : 'RDA em branco - ') + (es.length === 1 ? es[0] : es.length + ' encarregados') + '.pdf');
           });
         }).then(function () { done('PDF pronto ✓'); }).catch(function (e) { done('Erro: ' + e.message); });
       };
@@ -971,21 +972,24 @@
     el.innerHTML = '<div class="card"><div class="card-h"><h2>🔥 Solda de juntas</h2></div><p class="small muted" style="margin-top:0">Juntas lançadas pelos encarregados no RDA (botão SOLDA DE JUNTAS). Libere o botão para cada encarregado em <b>Cadastro base › Encarregados</b>.</p>' +
       '<div class="grid2"><div><label class="f">De</label><input type="date" id="jde" value="' + A.jDe + '"></div><div><label class="f">Até</label><input type="date" id="jate" value="' + A.jAte + '"></div></div>' +
       '<div class="row" style="margin-top:10px;flex-wrap:wrap"><button class="btn" id="jxls">📊 Excel das juntas do período</button><button class="btn ghost" id="jav">📈 Excel do avanço por folha/linha</button></div><div id="jlist" style="margin-top:10px"><p class="empty">Carregando…</p></div></div>' +
+      '<div class="card"><div class="card-h"><h2>📝 Juntas no papel</h2></div><p class="small muted" style="margin-top:0">Para quem faz no papel (ex.: Nilton): imprima o formulário, e quando voltar preenchido lance aqui. Fica guardado junto com as do app e entra no Excel, no avanço e nos mapas.</p><div class="row" style="flex-wrap:wrap"><button class="btn" id="jimp">🖨 Imprimir formulário</button><button class="btn orange" id="jpap">✍️ Lançar juntas do papel</button></div></div>' +
       '<div class="card"><div class="card-h"><h2>📈 Avanço por folha / linha</h2></div><p class="small muted" style="margin-top:0">Soldada = verde no mapa da Qualidade ou lançada como soldada no RDA. Polegadas = Ø × juntas soldadas.</p><div id="javb"><p class="empty">Carregando…</p></div></div>' +
       '<div class="card"><div class="card-h"><h2>🗺 Mapas de juntas marcados</h2></div><p class="small muted" style="margin-top:0">Envie uma vez o PDF do mapa de juntas de cada área. Depois é só baixar: sai o mesmo mapa com as juntas lançadas no app pintadas (situação) e a data em que foram feitas.</p><div id="jmap"><p class="empty">Carregando…</p></div></div>';
     var dt = function () { A.jDe = document.getElementById('jde').value; A.jAte = document.getElementById('jate').value; juntas(); };
     document.getElementById('jde').onchange = dt; document.getElementById('jate').onchange = dt;
     Promise.all([fetch('juntas.json').then(function (r) { return r.json(); }), api('admin_juntas', {}, 120000)]).then(function (x) {
       var cat = x[0], all = x[1].juntas || [], mapas = x[1].mapas || {};
-      A.jCat = cat; A.jAll = all; A.jMapas = mapas;
+      A.jCat = cat; A.jAll = all; A.jMapas = mapas; A.jMelhorCache = null;
+      document.getElementById('jimp').onclick = jImprimir; document.getElementById('jpap').onclick = function () { jPapel(); };
       var per = all.filter(function (j) { return j.date >= A.jDe && j.date <= A.jAte; });
       // lista do período
       var n = { SOLDADA: 0, RAIZ: 0, PONTEADA: 0 }, pol = 0; per.forEach(function (j) { n[j.sit] = (n[j.sit] || 0) + 1; if (j.sit === 'SOLDADA') pol += j.diam || 0; });
       document.getElementById('jlist').innerHTML = per.length ? '<p style="margin:0 0 6px"><b>' + per.length + ' lançamento(s)</b> · ' + n.SOLDADA + ' soldada(s) · ' + n.RAIZ + ' raiz · ' + n.PONTEADA + ' ponteada(s) · <b>' + fmtN(pol) + ' pol</b> soldadas</p>' +
         '<div style="max-height:320px;overflow:auto"><table class="tbl" style="width:100%;font-size:13px"><tr><th>Data</th><th>Encarregado</th><th>Área/FL</th><th>Junta</th><th>Situação</th><th>Soldador</th></tr>' +
-        per.slice().sort(function (a, b) { return (b.date + a.area + a.fl + a.junta).localeCompare(a.date + b.area + b.fl + b.junta); }).map(function (j) { return '<tr><td>' + br(j.date).slice(0, 5) + '</td><td>' + esc(j.enc.split(' ')[0]) + '</td><td>' + esc(j.area + ' ' + j.fl) + '</td><td><b>' + esc(j.junta) + '</b></td><td>' + esc(j.sit) + '</td><td>' + esc(j.soldador) + '</td></tr>'; }).join('') + '</table></div>'
+        per.slice().sort(function (a, b) { return (b.date + a.area + a.fl + a.junta).localeCompare(a.date + b.area + b.fl + b.junta); }).map(function (j) { return '<tr' + (j.num === 'PAPEL' ? ' data-jped="' + esc(j.enc + '|' + j.date) + '" style="cursor:pointer" title="Lançado do papel – toque para corrigir"' : '') + '><td>' + br(j.date).slice(0, 5) + '</td><td>' + (j.num === 'PAPEL' ? '📝 ' : '') + esc(j.enc.split(' ')[0]) + '</td><td>' + esc(j.area + ' ' + j.fl) + '</td><td><b>' + esc(j.junta) + '</b></td><td>' + esc(j.sit) + '</td><td>' + esc(j.soldador) + '</td></tr>'; }).join('') + '</table></div>'
         : '<p class="empty">Nenhuma junta lançada no período.</p>';
       document.getElementById('jxls').onclick = function () { jXlsx(per); };
+      [].forEach.call(document.querySelectorAll('[data-jped]'), function (tr) { tr.onclick = function () { var k = tr.dataset.jped.split('|'); jPapel(k[0], k[1]); }; });
       // avanço
       var av = jAvanco(cat, all);
       document.getElementById('javb').innerHTML = Object.keys(cat.areas).map(function (a) {
@@ -1013,6 +1017,132 @@
       [].forEach.call(document.querySelectorAll('[data-jdl]'), function (b) { b.onclick = function () { jMapa(b.dataset.jdl); }; });
     }).catch(function (e) { el.querySelector('#jlist').innerHTML = '<p class="empty">Erro: ' + esc(e.message) + '</p>'; });
   }
+  // 📝 juntas no papel: imprimir o formulário e lançar o que voltou preenchido
+  function jEncs() {
+    return api('admin_quadro', {}, 120000).then(function (j) {
+      var encs = j.encarregados || {}, eq = {};
+      (j.pessoas || []).forEach(function (p) { if (p.enc && p.enc !== j.livre && p.enc !== 'DESLIGADO') (eq[p.enc] = eq[p.enc] || []).push(p.nome); });
+      var nomes = Object.keys(encs).filter(function (n) { return encs[n].ativo !== false; }).sort(function (a, c) { return (encs[c].solda ? 1 : 0) - (encs[a].solda ? 1 : 0) || a.localeCompare(c); });
+      return { encs: encs, eq: eq, nomes: nomes };
+    });
+  }
+  // escolhe isométricos (busca por área, folha ou linha)
+  function jIsoBusca(cat, onPick, titulo) {
+    var b = sheetUI('<h3>' + (titulo || '🔍 Buscar isométrico') + '</h3><input id="jbq" placeholder="Área, folha (FL04) ou linha (ex.: 101)" autocomplete="off"><div id="jbr" style="max-height:60vh;overflow:auto;margin-top:8px"></div><button class="btn block ghost" id="jbno" style="margin-top:8px">Voltar</button>');
+    var q = b.querySelector('#jbq');
+    var des = function () {
+      var tk = norm(q.value).split(/\s+/).filter(String);
+      var l = cat.isos.filter(function (i) { var t = norm(i.area + ' ' + (cat.areas[i.area] || '') + ' ' + i.fl + ' FL' + (+i.fl.slice(2)) + ' ' + i.linha + ' ' + i.doc); return tk.every(function (k) { return t.indexOf(k) >= 0; }); });
+      b.querySelector('#jbr').innerHTML = l.slice(0, 80).map(function (i) { return '<button class="btn ghost block" data-ji="' + cat.isos.indexOf(i) + '" style="text-align:left;margin-bottom:6px"><b>Área ' + i.area + ' · ' + i.fl + '</b> <small>' + esc(i.linha) + ' · ' + i.j.length + ' juntas</small></button>'; }).join('') || '<p class="empty">Nenhum isométrico.</p>';
+      [].forEach.call(b.querySelectorAll('[data-ji]'), function (bt) { bt.onclick = function () { onPick(cat.isos[+bt.dataset.ji]); }; });
+    };
+    q.oninput = des; des(); b.querySelector('#jbno').onclick = function () { onPick(null); };
+  }
+  function jStatusAdm(iso, j) {
+    var m = A.jMelhorCache || (A.jMelhorCache = jMelhor(A.jAll || [])), a = m[jChave(iso.area, iso.fl, j)], q = false;
+    iso.j.forEach(function (x) { if (x[0] === j) q = x[3].charAt(0) === 'V'; });
+    return q || (a && a.sit === 'SOLDADA') ? 'SOLDADA' : a ? a.sit : '';
+  }
+  // 🖨 formulário para levar a campo (em branco ou com as juntas pendentes dos isométricos escolhidos)
+  function jImprimir() {
+    busy('Carregando…');
+    jEncs().then(function (E) {
+      document.getElementById('toast').classList.add('hidden');
+      var isos = [];
+      var tela = function () {
+        var b = sheetUI('<h3>🖨 Formulário de solda de juntas</h3><p class="small muted" style="margin-top:0">Para quem preenche no papel. Depois é só lançar aqui o que voltou preenchido.</p>' +
+          '<label class="f">Encarregado</label><select id="jie">' + E.nomes.map(function (n) { return '<option' + (n === A.jPapEnc ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>' +
+          '<label class="f">Juntas já impressas (opcional)</label><div>' + (isos.map(function (i, k) { return '<span class="rchip">Área ' + i.area + ' ' + i.fl + '<button data-jrm="' + k + '">✕</button></span>'; }).join('') || '<span class="small muted">Nenhum isométrico – sai só com linhas em branco.</span>') + '</div>' +
+          '<button class="btn sm ghost" id="jiadd" style="margin-top:6px">＋ Isométrico (imprime as juntas pendentes dele)</button>' +
+          '<label class="f">Folhas</label><input type="number" id="jin" min="1" max="20" value="1">' +
+          '<button class="btn block" id="jiok" style="margin-top:10px">Gerar PDF</button><button class="btn block ghost" id="jino" style="margin-top:8px">Cancelar</button>');
+        b.querySelector('#jie').onchange = function () { A.jPapEnc = this.value; };
+        b.querySelector('#jino').onclick = closeUI;
+        [].forEach.call(b.querySelectorAll('[data-jrm]'), function (x) { x.onclick = function () { isos.splice(+x.dataset.jrm, 1); tela(); }; });
+        b.querySelector('#jiadd').onclick = function () { A.jPapEnc = b.querySelector('#jie').value; jIsoBusca(A.jCat, function (i) { if (i && isos.indexOf(i) < 0) isos.push(i); tela(); }); };
+        b.querySelector('#jiok').onclick = function () {
+          var n = b.querySelector('#jie').value, e = E.encs[n] || {}, fol = Math.max(1, Math.min(20, parseInt(b.querySelector('#jin').value, 10) || 1));
+          var linhas = [];
+          isos.forEach(function (i) {
+            i.j.map(function (x) { return x[0]; }).sort(function (a, c) { return (parseInt(a, 10) - parseInt(c, 10)) || (a < c ? -1 : 1); })
+              .forEach(function (j) { if (jStatusAdm(i, j) !== 'SOLDADA') linhas.push({ area: i.area, doc: i.doc, rev: i.rev, fl: i.fl, linha: i.linha, diam: i.diam, junta: j }); });
+          });
+          closeUI(); busy('Gerando PDF…');
+          var agora = new Date(), hoje = ('0' + agora.getDate()).slice(-2) + '/' + ('0' + (agora.getMonth() + 1)).slice(-2) + '/' + agora.getFullYear();
+          prepPdf().then(function (logo) {
+            return window.newPdfDoc().then(function (doc) {
+              for (var k = 0; k < fol; k++) window.buildJuntasBrancoPdf({ enc: n, supervisor: e.supervisor || '', impressoEm: hoje, linhas: k === 0 ? linhas : [] }, { logo: logo }, doc);
+              return doc.save('Solda de juntas - formulario - ' + n + '.pdf');
+            });
+          }).then(function () { done('PDF pronto ✓' + (linhas.length ? ' (' + linhas.length + ' juntas pendentes impressas)' : '')); }).catch(function (e) { done('Erro: ' + e.message); });
+        };
+      };
+      tela();
+    }).catch(function (e) { done('Erro: ' + e.message); });
+  }
+  // ✍️ lançar o que veio no papel (por encarregado e dia); abre o que já foi lançado para corrigir
+  function jPapel(enc, date) {
+    busy('Carregando…');
+    jEncs().then(function (E) {
+      document.getElementById('toast').classList.add('hidden');
+      enc = enc || A.jPapEnc || E.nomes[0]; date = date || A.jPapDia || addDays(today(), -1);
+      var ls = (A.jAll || []).filter(function (j) { return j.num === 'PAPEL' && j.enc === enc && j.date === date; })
+        .map(function (j) { return { area: j.area, doc: j.doc, rev: j.rev, fl: j.fl, linha: j.linha, diam: j.diam, junta: j.junta, sit: j.sit, soldador: j.soldador }; });
+      var sold = {}; (A.jAll || []).forEach(function (j) { if (j.soldador) sold[j.soldador] = 1; }); (E.eq[enc] || []).forEach(function (n) { sold[n] = 1; });
+      var tela = function () {
+        var b = sheetUI('<h3>✍️ Lançar juntas do papel</h3>' +
+          '<div class="grid2"><div><label class="f">Encarregado</label><select id="jpe">' + E.nomes.map(function (n) { return '<option' + (n === enc ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></div><div><label class="f">Dia</label><input type="date" id="jpd" value="' + date + '"></div></div>' +
+          '<datalist id="jpsl">' + Object.keys(sold).sort().map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist>' +
+          '<div style="max-height:46vh;overflow:auto;margin-top:10px">' + (ls.length ? ls.map(function (x, k) {
+            return '<div class="ativ" style="padding:8px;margin-bottom:6px"><div class="ah"><b>Junta ' + esc(x.junta) + '</b> <small class="muted">Área ' + esc(x.area) + ' ' + esc(x.fl) + ' · ' + esc(x.linha) + '</small><button class="btn sm danger" data-jpx="' + k + '">✕</button></div>' +
+              '<div class="grid2"><select data-jps="' + k + '"><option value="">Situação…</option>' + ['PONTEADA', 'RAIZ', 'SOLDADA'].map(function (s) { return '<option' + (x.sit === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>' +
+              '<input data-jpo="' + k + '" list="jpsl" placeholder="Soldador" value="' + esc(x.soldador || '') + '" autocapitalize="characters"></div></div>';
+          }).join('') : '<p class="empty">Nenhuma junta lançada para este dia.</p>') + '</div>' +
+          '<button class="btn ghost block" id="jpadd" style="margin-top:8px">＋ Juntas de um isométrico</button>' +
+          '<div class="row" style="margin-top:10px"><button class="btn ghost" id="jpno">Cancelar</button><button class="btn" id="jpok">Salvar (' + ls.length + ')</button></div>');
+        b.querySelector('#jpe').onchange = function () { A.jPapEnc = this.value; jPapel(this.value, b.querySelector('#jpd').value); };
+        b.querySelector('#jpd').onchange = function () { A.jPapDia = this.value; jPapel(b.querySelector('#jpe').value, this.value); };
+        b.querySelector('#jpno').onclick = closeUI;
+        [].forEach.call(b.querySelectorAll('[data-jpx]'), function (x) { x.onclick = function () { ls.splice(+x.dataset.jpx, 1); tela(); }; });
+        [].forEach.call(b.querySelectorAll('[data-jps]'), function (x) { x.onchange = function () { ls[+x.dataset.jps].sit = x.value; }; });
+        [].forEach.call(b.querySelectorAll('[data-jpo]'), function (x) { x.oninput = function () { ls[+x.dataset.jpo].soldador = x.value.toUpperCase(); }; });
+        b.querySelector('#jpadd').onclick = function () {
+          jIsoBusca(A.jCat, function (iso) {
+            if (!iso) return tela();
+            var ja = {}; ls.forEach(function (x) { if (x.area === iso.area && x.fl === iso.fl) ja[x.junta] = 1; });
+            var sel = {}, ord = iso.j.map(function (x) { return x[0]; }).sort(function (a, c) { return (parseInt(a, 10) - parseInt(c, 10)) || (a < c ? -1 : 1); });
+            var g = sheetUI('<h3>Área ' + iso.area + ' · ' + iso.fl + '</h3><p class="small muted" style="margin:-4px 0 8px">' + esc(iso.linha) + ' · Ø ' + String(iso.diam).replace('.', ',') + '" · marque as juntas que vieram no papel</p><div id="jpg" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:6px"></div>' +
+              '<label class="f">Situação para as marcadas</label><select id="jpgs"><option value="">(escolher depois)</option><option>PONTEADA</option><option>RAIZ</option><option selected>SOLDADA</option></select>' +
+              '<label class="f">Soldador para as marcadas</label><input id="jpgo" list="jpsl2" autocapitalize="characters"><datalist id="jpsl2">' + Object.keys(sold).sort().map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist>' +
+              '<div class="row" style="margin-top:10px"><button class="btn ghost" id="jpgno">Voltar</button><button class="btn" id="jpgok">Adicionar</button></div>');
+            var des = function () {
+              g.querySelector('#jpg').innerHTML = ord.map(function (j) {
+                var st = jStatusAdm(iso, j), c = st === 'SOLDADA' ? '#1e8e3e' : st === 'RAIZ' ? '#f9a825' : st === 'PONTEADA' ? '#1565c0' : '#fff';
+                return '<button data-jg="' + esc(j) + '" style="height:46px;border-radius:12px;font-weight:800;border:3px solid ' + (sel[j] ? '#ff6d00' : c === '#fff' ? '#0b2a5b' : c) + ';background:' + c + ';color:' + (c === '#fff' || c === '#f9a825' ? '#0b2a5b' : '#fff') + ';' + (ja[j] ? 'opacity:.35' : '') + '">' + esc(j) + (sel[j] ? ' ✓' : '') + '</button>';
+              }).join('');
+              [].forEach.call(g.querySelectorAll('[data-jg]'), function (bt) { bt.onclick = function () { var j = bt.dataset.jg; if (ja[j]) return; if (sel[j]) delete sel[j]; else sel[j] = 1; des(); }; });
+            };
+            des();
+            g.querySelector('#jpgno').onclick = tela;
+            g.querySelector('#jpgok').onclick = function () {
+              var s = g.querySelector('#jpgs').value, o = g.querySelector('#jpgo').value.trim().toUpperCase();
+              ord.filter(function (j) { return sel[j]; }).forEach(function (j) { ls.push({ area: iso.area, doc: iso.doc, rev: iso.rev, fl: iso.fl, linha: iso.linha, diam: iso.diam, junta: j, sit: s, soldador: o }); });
+              tela();
+            };
+          }, 'Isométrico das juntas do papel');
+        };
+        b.querySelector('#jpok').onclick = function () {
+          var e2 = b.querySelector('#jpe').value, d2 = b.querySelector('#jpd').value;
+          var falta = ls.filter(function (x) { return !x.sit || !x.soldador; }).map(function (x) { return x.junta; });
+          if (falta.length) return done('Falta situação ou soldador nas juntas: ' + falta.join(', '));
+          if (!d2) return done('Informe o dia');
+          busy('Salvando…');
+          api('admin_junPapel', { enc: e2, date: d2, juntas: ls }, 120000).then(function (r) { A.jPapEnc = e2; A.jPapDia = d2; closeUI(); done('Juntas do papel salvas ✓ (' + r.n + ')'); juntas(); }).catch(function (e) { done('Erro: ' + e.message); });
+        };
+      };
+      tela();
+    }).catch(function (e) { done('Erro: ' + e.message); });
+  }
   function fmtN(v) { return (Math.round((v || 0) * 10) / 10).toString().replace('.', ','); }
   function jChave(a, fl, j) { return a + '|' + fl + '|' + j; }
   // situação mais avançada de cada junta lançada no app (com a data em que chegou a ela)
@@ -1036,8 +1166,8 @@
   function jXlsx(per) {
     busy('Montando planilha…');
     loadScript('jszip.min.js').then(function () { return loadScript('xlsxw.js'); }).then(function () {
-      var rows = [['DATA', 'Nº RDA', 'ENCARREGADO', 'DISCIPLINA', 'ÁREA', 'ISOMÉTRICO', 'REV', 'FOLHA', 'LINHA', 'DIÂMETRO (pol)', 'JUNTA', 'SITUAÇÃO', 'SOLDADOR', 'FOTOS']];
-      per.slice().sort(function (a, b) { return (a.date + a.area + a.fl + a.junta).localeCompare(b.date + b.area + b.fl + b.junta); }).forEach(function (j) { rows.push([br(j.date), j.num, j.enc, j.disc, j.area, j.doc, j.rev, j.fl, j.linha, j.diam, j.junta, j.sit, j.soldador, j.fotos]); });
+      var rows = [['DATA', 'Nº RDA', 'ORIGEM', 'ENCARREGADO', 'DISCIPLINA', 'ÁREA', 'ISOMÉTRICO', 'REV', 'FOLHA', 'LINHA', 'DIÂMETRO (pol)', 'JUNTA', 'SITUAÇÃO', 'SOLDADOR', 'FOTOS']];
+      per.slice().sort(function (a, b) { return (a.date + a.area + a.fl + a.junta).localeCompare(b.date + b.area + b.fl + b.junta); }).forEach(function (j) { rows.push([br(j.date), j.num === 'PAPEL' ? '' : j.num, j.num === 'PAPEL' ? 'PAPEL' : 'APP', j.enc, j.disc, j.area, j.doc, j.rev, j.fl, j.linha, j.diam, j.junta, j.sit, j.soldador, j.fotos]); });
       return window.makeXlsx([{ name: 'Juntas', rows: rows }]).then(function (blob) { download(blob, A.jDe + ' a ' + A.jAte + ' - Solda de juntas.xlsx'); done('Planilha pronta ✓ (' + per.length + ' juntas)'); });
     }).catch(function (e) { done('Erro: ' + e.message); });
   }
