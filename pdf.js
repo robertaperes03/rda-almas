@@ -143,6 +143,28 @@
       p.y += h;
     }
   }
+  // RDA em papel de quem faz solda de juntas (ex.: Nilton): tabela de juntas no lugar das atividades
+  function junRdaTable(p, r, ctx) {
+    var AREAS = ['1011', '1015', '1026', '2050'], ws = [8, 11, 11, 11, 11, 16, 20, 10, 10, 10, 20, 56], h1 = 4.5, h2 = 4.5, RH = 6.4;
+    var alt = 6 + (r._atN || 6) * (r._atH || 11) + (r._jx || 0), n = Math.max(4, Math.floor((alt - 5 - h1 - h2 - 1) / RH));
+    ensure(p, 5 + h1 + h2 + RH * 3, r, ctx.logo, ctx.titulo);
+    p.cell('SOLDA DE JUNTAS  –  uma linha por junta · X na área e na situação (P ponteada · R raiz · S soldada) · SOLDADOR = nº do ITEM na equipe', M, p.y, CW, 5, { bold: true, size: 6, align: 'left', fill: LGRAY }); p.y += 5;
+    var x = M, y = p.y;
+    p.cell('Nº', x, y, ws[0], h1 + h2, { bold: true, fill: GRAY, size: 6.5 }); x += ws[0];
+    p.cell('ÁREA (marque X)', x, y, 44, h1, { bold: true, fill: GRAY, size: 6 });
+    AREAS.forEach(function (a, i) { p.cell(a, x + i * 11, y + h1, 11, h2, { bold: true, fill: GRAY, size: 6.5 }); }); x += 44;
+    p.cell('FOLHA (FL)', x, y, ws[5], h1 + h2, { bold: true, fill: GRAY, size: 6, wrap: true }); x += ws[5];
+    p.cell('JUNTA', x, y, ws[6], h1 + h2, { bold: true, fill: GRAY, size: 6.5 }); x += ws[6];
+    p.cell('SITUAÇÃO (X)', x, y, 30, h1, { bold: true, fill: GRAY, size: 6 });
+    ['P', 'R', 'S'].forEach(function (a, i) { p.cell(a, x + i * 10, y + h1, 10, h2, { bold: true, fill: GRAY, size: 7 }); }); x += 30;
+    p.cell('SOLDADOR (item da equipe)', x, y, ws[10], h1 + h2, { bold: true, fill: GRAY, size: 5.5, wrap: true }); x += ws[10];
+    p.cell('OBSERVAÇÃO', x, y, ws[11], h1 + h2, { bold: true, fill: GRAY, size: 6.5 });
+    p.y += h1 + h2;
+    for (var i = 0; i < n; i++) {
+      ensure(p, RH, r, ctx.logo, ctx.titulo);
+      p.cols([{ t: String(i + 1), size: 6, color: [110, 110, 110] }, '', '', '', '', '', '', '', '', '', '', ''], ws, p.y, RH, { size: 7 }); p.y += RH;
+    }
+  }
   function muroAtivTable(p, r, ctx) {
     var widths = [12, 62, 18, 22, 20, 20, 20, 20], at = r.atividades || [], rh = 5;
     ensure(p, 7 + rh * 3, r, ctx.logo, ctx.titulo);
@@ -486,6 +508,7 @@
         if (es.a / (nt + L[4]) >= 3.8) break;
       }
       eqN = es.L[0]; paN = es.L[1]; r._atN = es.L[2]; r._atH = es.L[3];
+      if (r.juntasRda && !muro) { r._jx = Math.max(0, eqN - 3) * 4.8 + Math.max(0, paN - 2) * 5; eqN = Math.min(eqN, 3); paN = Math.min(paN, 2); } // mais linhas para as juntas
       rh = Math.min(4.8, es.a / (nt + es.L[4]));
       minRows = Math.max(nt + es.L[4], Math.floor(es.a / rh));
     }
@@ -493,7 +516,7 @@
     teamTable(p, r, widths, minRows, rh, muro);
     rh = 4.8;
     equipTable(p, r, eqN, rh, ctx);
-    if (muro) muroAtivTable(p, r, ctx); else ativTable(p, r, ctx);
+    if (muro) muroAtivTable(p, r, ctx); else if (r.juntasRda) junRdaTable(p, r, ctx); else ativTable(p, r, ctx);
     paralTable(p, r, ctx, muro, paN);
     signBlock(p, r, opts.assinatura, ctx);
     if (r.armacao && r.armacao.length) { doc.addPage(); p.y = M; armPages(p, r, opts.logo); }
