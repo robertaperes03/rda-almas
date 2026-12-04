@@ -78,7 +78,7 @@
       if (b.refs && !b.refs.same) { S.refs = b.refs; DB.put('kv', 'refs', b.refs); }
       delete b.refs;
       S.boot = b; S.online = true;
-      return DB.put('kv', 'boot', b).then(function () { return migraRenomes(b.renomes); }).then(function () { return aplicaMovidos(b.movidos); }).then(function () { return aplicaExcluidos(b.excluidos); }).then(function () { return applyLocalTeamOps(); }).then(function () { return true; });
+      return DB.put('kv', 'boot', b).then(function () { return migraRenomes(b.renomes); }).then(function () { return aplicaMovidos(b.movidos); }).then(function () { return aplicaExcluidos(b.excluidos); }).then(function () { return aplicaHeTodos(); }).then(function () { return applyLocalTeamOps(); }).then(function () { return true; });
     }).catch(function (e) { if (e.auth) { S.key = ''; DB.del('kv', 'key'); render(); } return false; });
   }
   // RDA que a administração excluiu: no celular o dia volta como rascunho, com o conteúdo
@@ -354,6 +354,7 @@
       r.assinaturaId = r.assinaturaFileId;
       if (r.armacao) r.armacao = armLinhas(r).map(function (x) { return { area: x.area || '', posicao: x.posicao || '', qtd: x.qtd || '', bitola: x.bitola || '', comp: x.comp || '', peso: x.peso === '' || x.peso == null ? '' : numBr(x.peso), pesoManual: !!x.pesoManual, projetos: x.projetos || [], projeto: (x.projetos || []).map(projRev).join(' / ') }; });
       delete r.assinatura; delete r._h; delete r.sentSig;
+      (r.team || []).forEach(function (t) { if (t.inicio) t.inicio = hmx(t.inicio); if (t.termino) t.termino = hmx(t.termino); });
       return r;
     });
   }
@@ -467,7 +468,7 @@
 
   // "impressão digital" do conteúdo do RDA (igual no celular e no servidor) – serve para saber se mudou algo depois de enviar
   function sigRda(d) {
-    var f = function (a) { return (a || []).map(function (x) { var c = {}; Object.keys(x || {}).sort().forEach(function (k) { c[k] = k === 'fotos' ? (x[k] || []).length : x[k]; }); return c; }); };
+    var f = function (a) { return (a || []).map(function (x) { var c = {}; Object.keys(x || {}).sort().forEach(function (k) { if (k !== 'heId') c[k] = k === 'fotos' ? (x[k] || []).length : k === 'inicio' || k === 'termino' ? hmx(x[k]) : x[k]; }); return c; }); };
     var arm = (d.armacao || []).filter(function (x) { return x.area || x.posicao || x.qtd || x.bitola || x.comp || x.peso || (x.projetos || []).length; })
       .map(function (x) { return [x.area || '', x.posicao || '', x.qtd || '', x.bitola || '', x.comp || '', x.projetos || []]; });
     var c = d.clima || {};
@@ -475,8 +476,29 @@
     var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
     return String(h);
   }
+  // horário sempre "hh:mm" (a planilha às vezes devolve "1899-12-30T21:36:28.000Z" no lugar de 18:30)
+  function hmx(v) {
+    if (v == null || v === '') return '';
+    if (Object.prototype.toString.call(v) === '[object Date]') { if (isNaN(v.getTime())) return ''; v = v.toISOString(); }
+    v = String(v).trim().replace(/^'/, '');
+    var p2 = function (n) { return ('0' + n).slice(-2); };
+    var m = v.match(/^(\d{1,2}):(\d{2})/); if (m) return p2(m[1]) + ':' + m[2];
+    m = v.match(/^(\d{4})-\d{2}-\d{2}T(\d{2}):(\d{2}):(\d{2})/);
+    if (m && +m[1] < 1910) { // hora "pura" da planilha: o fuso antigo (LMT) deixa segundos quebrados
+      var s = (+m[2]) * 3600 + (+m[3]) * 60 + (+m[4]), offs = [11188, 11568, 11636, 9240, 9244, 10800, 7200];
+      for (var i = 0; i < offs.length; i++) { var x = ((s - offs[i]) % 86400 + 86400) % 86400; if (x % 60 === 0) return p2(Math.floor(x / 3600)) + ':' + p2(Math.floor(x % 3600 / 60)); }
+    }
+    if (m) { var dt = new Date(v); if (!isNaN(dt.getTime())) return p2(dt.getHours()) + ':' + p2(dt.getMinutes()); }
+    m = v.match(/\b(\d{2}):(\d{2}):\d{2} GMT/); if (m) return m[1] + ':' + m[2];
+    return v;
+  }
   // RDA já enviado: guarda a impressão digital do que foi enviado (para não marcar "alterado" só por abrir/navegar)
-  function marcaEnviado(d) { if (d && d.state === 'enviado' && !d.sentSig) d.sentSig = sigRda(d); return d; }
+  function marcaEnviado(d) {
+    if (!d) return d;
+    if (d.state === 'enviado') d.sentSig = sigRda(d);
+    (d.team || []).forEach(function (t) { if (t.inicio) t.inicio = hmx(t.inicio); if (t.termino) t.termino = hmx(t.termino); });
+    return d;
+  }
   function save(now) {
     if (!S.draft) return;
     var sd = S.draft, full = JSON.stringify(sd, function (k, v) { return k === 'updatedAt' || k === 'state' || k === '_h' ? undefined : v; }), h = 0;
@@ -502,10 +524,41 @@
   function updateHeadState() { var el = document.getElementById('stbadge'); if (el && S.draft) el.innerHTML = stateLabel(S.draft); var n = document.getElementById('rdanum'); if (n && S.draft) n.textContent = S.draft.numero; }
 
   /* ---------- tela principal do RDA ---------- */
+  // aviso no meio da tela: RDA feito e não enviado (fica salvo como rascunho no celular)
+  function avisoNaoEnviados(forca) {
+    if (!S.me || location.hash === '#admin' || S.view) return;
+    if (!forca && S.avisoT && Date.now() - S.avisoT < 20 * 60000) return;
+    var agora = new Date(), hoje = today(), srv = (S.boot && S.boot.enviados) || {};
+    DB.all('drafts').then(function (all) {
+      var l = all.map(function (x) { return x.value; }).filter(function (d) {
+        if (!d || d.enc !== S.me.nome || d.date < addDays(hoje, -14) || d.date > hoje) return false;
+        if (d.date === hoje && agora.getHours() < 17) return false; // o de hoje só cobra no fim do dia
+        var tem = (d.atividades || []).length || (d.paralisacoes || []).length || (d.clima && (d.clima.dia || d.clima.tarde));
+        if (d.state === 'alterado') return true;
+        return d.state === 'rascunho' && tem && !srv[d.date];
+      }).sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+      var old = document.getElementById('avisoNE'); if (old) old.remove();
+      if (!l.length || S.view || location.hash === '#admin') return;
+      S.avisoT = Date.now();
+      var o = document.createElement('div'); o.id = 'avisoNE';
+      o.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(11,42,91,.55);display:flex;align-items:center;justify-content:center;padding:20px';
+      o.innerHTML = '<div style="background:#fff;border-radius:18px;max-width:420px;width:100%;padding:22px 18px;box-shadow:0 12px 40px rgba(0,0,0,.3);text-align:center;max-height:85vh;overflow:auto">' +
+        '<div style="font-size:44px;line-height:1">⚠️</div><h3 style="margin:8px 0 6px;color:#d93025">' + (l.length > 1 ? l.length + ' RDAs NÃO FORAM ENVIADOS' : 'RDA NÃO FOI ENVIADO') + '</h3>' +
+        '<p style="margin:0 0 12px">' + (l.length > 1 ? 'Eles estão' : 'Ele está') + ' salvo' + (l.length > 1 ? 's' : '') + ' em <b>rascunhos</b> neste celular. Abra e toque em <b>Enviar</b>.' + (l.some(function (d) { return d.state === 'alterado'; }) ? '<br><small class="muted">"Alterado" = mudou depois de enviado (ex.: hora extra cancelada) e precisa ser enviado de novo.</small>' : '') + '</p>' +
+        l.map(function (d) { return '<button class="btn block orange" data-ne="' + d.date + '" style="margin-bottom:8px">' + DIAS[dow(d.date)] + ' ' + br(d.date).slice(0, 5) + ' · ' + (d.state === 'alterado' ? 'alterado, reenviar' : 'abrir e enviar') + '</button>'; }).join('') +
+        '<button class="btn block ghost" id="neok">Agora não</button></div>';
+      document.body.appendChild(o);
+      [].forEach.call(o.querySelectorAll('[data-ne]'), function (b) { b.onclick = function () { o.remove(); var dt = b.dataset.ne; (S.draft ? save(true) : Promise.resolve()).then(function () { S.draft = null; openDraft(dt); window.scrollTo(0, 0); }); }; });
+      o.querySelector('#neok').onclick = function () { o.remove(); };
+    }).catch(function () { });
+  }
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') setTimeout(function () { avisoNaoEnviados(); }, 1500); });
+
   function renderRda() {
     var d = S.draft;
     if (!d || d.enc !== S.me.nome) return openDraft(today());
     applyHe(d);
+    setTimeout(function () { avisoNaoEnviados(); }, 1200);
     var w = dow(d.date);
     var feriado = isHoliday(d.date);
     var html = '';
@@ -1227,26 +1280,66 @@
       return loc.sort(function (a, b) { return a.date < b.date ? 1 : -1; });
     });
   }
-  function applyHe(d) { // hora extra aprovada entra no RDA do dia
-    var ap = (S.boot.horasExtras || []).filter(function (x) { return x.date === d.date && x.status === 'APROVADO'; });
-    d.heAplicado = d.heAplicado || [];
-    var mudou = false;
-    ap.forEach(function (x) {
-      if (d.heAplicado.indexOf(x.id) >= 0) return;
-      d.team.forEach(function (t) {
-        var dentro = x.pessoas.indexOf(t.chapa) >= 0;
-        if (x.tipo === 'ESCALA') {
-          if (dentro) { t.status = 'PRESENTE'; t.inicio = x.ini; t.termino = x.fim; t.custom = true; t.he = true; }
-          else if (!t.he) { t.status = 'FOLGA'; t.inicio = ''; t.termino = ''; t.custom = false; }
-        } else if (dentro && stInfo(t.status).w) { t.termino = x.fim; t.custom = true; t.he = true; }
+  function applyHe(d, fora) { // hora extra do dia entra no RDA; se a administração cancelar ou corrigir, o RDA se ajusta
+    var hes = (S.boot.horasExtras || []).filter(function (x) { return x.date === d.date; });
+    d.heAplicado = d.heAplicado || []; d.heVer = d.heVer || {};
+    var mudou = false, aviso = '';
+    hes.forEach(function (x) {
+      var ini = hmx(x.ini), fim = hmx(x.fim), ap = x.status === 'APROVADO', pes = x.pessoas || [];
+      var key = x.status + '|' + x.tipo + '|' + ini + '|' + fim + '|' + pes.join(',');
+      var feito = d.heAplicado.indexOf(x.id) >= 0;
+      if (!feito && !ap) return;
+      if (feito && d.heVer[x.id] === key) return;
+      var dele = function (t) { return t.heId === x.id || (!t.heId && t.he && pes.indexOf(t.chapa) >= 0); };
+      if (feito && !d.heVer[x.id] && ap) { // aplicada por versão anterior do app: só acerta o formato do horário
+        d.team.forEach(function (t) { if (!dele(t)) return; t.heId = x.id; if (stInfo(t.status).w) { if (x.tipo === 'ESCALA') t.inicio = ini; t.termino = fim; } });
+        d.heVer[x.id] = key; mudou = true; return;
+      }
+      if (feito) d.team.forEach(function (t) { // desfaz o que esta hora extra tinha colocado
+        if (!dele(t)) return;
+        if (x.tipo === 'ESCALA') { t.status = 'FOLGA'; t.inicio = ''; t.termino = ''; } else t.termino = horario(d.date).fim;
+        t.he = false; t.heId = ''; t.custom = false;
       });
-      d.heAplicado.push(x.id); mudou = true;
+      if (ap) d.team.forEach(function (t) {
+        var dentro = pes.indexOf(t.chapa) >= 0;
+        if (x.tipo === 'ESCALA') {
+          if (dentro) { t.status = 'PRESENTE'; t.inicio = ini; t.termino = fim; t.custom = true; t.he = true; t.heId = x.id; }
+          else if (!feito && !t.he) { t.status = 'FOLGA'; t.inicio = ''; t.termino = ''; t.custom = false; }
+        } else if (dentro && stInfo(t.status).w) { t.termino = fim; t.custom = true; t.he = true; t.heId = x.id; }
+      });
+      if (!feito) d.heAplicado.push(x.id);
+      d.heVer[x.id] = key; mudou = true;
+      aviso = !ap ? 'Hora extra cancelada pela administração: horário do RDA corrigido' : feito ? 'Hora extra corrigida pela administração: RDA atualizado' : 'Hora extra aprovada aplicada no RDA ✓';
     });
-    if (mudou) { save(true); setTimeout(function () { toast('Hora extra aprovada aplicada no RDA ✓', 3000); }, 300); }
+    if (fora) return mudou ? { aviso: aviso } : null;
+    if (mudou) { save(true); if (aviso) setTimeout(function () { toast(aviso, 4000); }, 300); }
   }
+  // ao abrir o app: aplica cancelamentos/correções de hora extra também nos RDAs que não estão abertos (ex.: o de ontem, já enviado)
+  function aplicaHeTodos() {
+    if (!S.me || !S.boot) return Promise.resolve();
+    var dias = {}; (S.boot.horasExtras || []).forEach(function (x) { dias[x.date] = 1; });
+    if (!Object.keys(dias).length) return Promise.resolve();
+    return DB.all('drafts').then(function (all) {
+      return Promise.all(all.map(function (x) { return x.value; }).filter(function (d) { return d && d.enc === S.me.nome && dias[d.date] && (d.heAplicado || []).length && !(S.draft && S.draft.id === d.id); }).map(function (d) {
+        marcaEnviado(d);
+        var r = applyHe(d, true); if (!r) return;
+        d.updatedAt = Date.now();
+        if ((d.state === 'enviado' || d.state === 'alterado') && d.sentSig) d.state = sigRda(d) === d.sentSig ? 'enviado' : 'alterado';
+        return DB.put('drafts', d.id, d);
+      })).then(function () { // o RDA que está aberto na tela
+        var d = S.draft; if (!d || d.enc !== S.me.nome || !dias[d.date]) return;
+        var r = applyHe(d, true); if (!r) return;
+        return save(true).then(function () {
+          if (!S.view && location.hash !== '#admin' && document.getElementById('sheet').classList.contains('hidden')) { var y = window.scrollY; renderRda(); window.scrollTo(0, y); }
+          if (r.aviso) toast(r.aviso, 4000);
+        });
+      });
+    }).catch(function () { });
+  }
+
   function heBadge(h) {
     if (h.state !== 'enviado') return h.state === 'fila' ? '<span class="tag" style="background:#fff4e5;color:#a34600">⏳ aguardando internet</span>' : '<span class="tag">rascunho</span>';
-    var st = h.status || 'PENDENTE', c = st === 'APROVADO' ? ['#e8f5ec', '#11602a', '✓ Aprovado'] : st === 'REPROVADO' ? ['#fde7e5', '#d93025', '✗ Reprovado'] : ['#eef1f6', '#0b2a5b', '… Aguardando aprovação'];
+    var st = h.status || 'PENDENTE', c = st === 'APROVADO' ? ['#e8f5ec', '#11602a', '✓ Aprovado'] : st === 'REPROVADO' ? ['#fde7e5', '#d93025', '✗ Reprovado'] : st === 'CANCELADO' ? ['#fde7e5', '#d93025', '⛔ Cancelado'] : ['#eef1f6', '#0b2a5b', '… Aguardando aprovação'];
     return '<span class="tag" style="background:' + c[0] + ';color:' + c[1] + '">' + c[2] + '</span>';
   }
   function renderHe() {
@@ -1393,7 +1486,7 @@
     heMerged().then(function (l) {
       var prox = l.filter(function (h) { return h.date >= today(); }).sort(function (a, b) { return a.date < b.date ? -1 : 1; })[0];
       if (!prox) return;
-      var st = prox.state !== 'enviado' ? (prox.state === 'fila' ? '⏳ aguardando internet' : '✎ rascunho não enviado') : (prox.status === 'APROVADO' ? '✓ aprovado' : prox.status === 'REPROVADO' ? '✗ reprovado' : '… aguardando aprovação');
+      var st = prox.state !== 'enviado' ? (prox.state === 'fila' ? '⏳ aguardando internet' : '✎ rascunho não enviado') : (prox.status === 'APROVADO' ? '✓ aprovado' : prox.status === 'REPROVADO' ? '✗ reprovado' : prox.status === 'CANCELADO' ? '⛔ cancelado' : '… aguardando aprovação');
       el.textContent = (prox.tipo === 'ESCALA' ? 'Escala ' : 'Extensão ') + br(prox.date).slice(0, 5) + ': ' + st;
     });
   }
