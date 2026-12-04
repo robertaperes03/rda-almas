@@ -365,6 +365,7 @@
       var m = {}; phs.forEach(function (p, i) { if (p) m[ids[i]] = p; });
       var r = JSON.parse(JSON.stringify(d));
       r.atividades.forEach(function (a) { a.fotos = (a.fotos || []).map(function (id) { var p = m[id] || {}; return { id: id, fileId: p.fileId, fileName: p.fileName, takenAt: p.takenAt }; }); });
+      if (r.suportes) r.suportes = (r.suportes || []).filter(function (x) { return x.tag; }).map(function (x) { return { area: x.area, doc: x.doc, rev: x.rev, fl: x.fl, tag: x.tag, sit: x.sit || '', soldador: x.soldador || '' }; });
       if (r.juntas) r.juntas = junLinhas(r).map(function (x) { return { area: x.area, doc: x.doc, rev: x.rev, fl: x.fl, linha: x.linha, diam: x.diam, junta: x.junta, sit: x.sit || '', soldador: x.soldador || '', fotos: (x.fotos || []).map(function (id) { var p = m[id] || {}; return { id: id, fileId: p.fileId, fileName: p.fileName, takenAt: p.takenAt }; }) }; });
       r.assinaturaFileId = d.assinatura && m[d.assinatura] ? m[d.assinatura].fileId : '';
       r.assinaturaId = r.assinaturaFileId;
@@ -497,6 +498,7 @@
       .map(function (x) { return [x.area || '', x.posicao || '', x.qtd || '', x.bitola || '', x.comp || '', x.projetos || []]; });
     var c = d.clima || {};
     var o = { t: f(d.team), a: f(d.atividades), e: f(d.equipamentos), p: f(d.paralisacoes), c: [c.dia || '', c.tarde || '', c.noite || ''], ci: d.chuvaIni || '', cf: d.chuvaFim || '', m: arm };
+    if ((d.suportes || []).filter(function (x) { return x.tag; }).length) o.s = (d.suportes || []).filter(function (x) { return x.tag; }).map(function (x) { return [x.tag, x.sit || '', x.soldador || '']; });
     if ((d.juntas || []).filter(function (x) { return x.junta; }).length) o.j = (d.juntas || []).filter(function (x) { return x.junta; }).map(function (x) { return [x.area || '', x.fl || '', x.junta || '', x.sit || '', x.soldador || '', (x.fotos || []).length]; });
     var s = JSON.stringify(o);
     var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
@@ -596,7 +598,7 @@
     html += '<button id="gohe" class="hebig"><span class="ic">⏱</span><span class="tx"><b>HORA EXTRA</b><small id="hestatus">Pedir extensão de horário ou escala</small></span><span class="go">›</span></button>';
     if (S.me.armacao) html += '<button id="goarm" class="hebig armbig"><span class="ic">🔩</span><span class="tx"><b>MONTAGEM DE ARMAÇÃO</b><small>' + armResumo(d) + '</small></span><span class="go">›</span></button>';
     if (punchItens().length) html += '<button id="gopunch" class="hebig" style="background:linear-gradient(135deg,#4a148c,#8e24aa);box-shadow:0 4px 14px #4a148c55"><span class="ic">📋</span><span class="tx"><b>PUNCH LIST</b><small>' + punchResumo() + '</small></span><span class="go">›</span></button>';
-    if (S.me.solda) html += '<button id="gosolda" class="hebig" style="background:linear-gradient(135deg,#bf360c,#ff7043);box-shadow:0 4px 14px #bf360c55"><span class="ic">🔥</span><span class="tx"><b>SOLDA DE JUNTAS</b><small>' + junResumo(d) + '</small></span><span class="go">›</span></button>';
+    if (S.me.solda) html += '<button id="gosolda" class="hebig" style="background:linear-gradient(135deg,#bf360c,#ff7043);box-shadow:0 4px 14px #bf360c55"><span class="ic">🔥</span><span class="tx"><b>SOLDA DE JUNTAS E SUPORTES</b><small>' + junResumo(d) + '</small></span><span class="go">›</span></button>';
     html += '<div id="pendbox"></div>';
     var fh = folgaHoje(S.me.nome, d.date);
     if (S.cover) html += '<div class="alert" style="background:#e3f2fd;border-color:#90caf9">🏖 Você está fazendo o RDA da equipe de <b>' + esc(S.me.nome) + '</b> (folga de campo). <button class="btn sm" id="covervolta" style="margin-top:8px">‹ Voltar para o meu RDA</button></div>';
@@ -877,7 +879,7 @@
     document.getElementById('gohe').onclick = function () { save(true); S.view = 'he'; render(); window.scrollTo(0, 0); };
     var gp = document.getElementById('gopunch'); if (gp) gp.onclick = function () { save(true); S.view = 'punch'; render(); window.scrollTo(0, 0); };
     var ga = document.getElementById('goarm'); if (ga) ga.onclick = function () { save(true); S.view = 'arm'; render(); window.scrollTo(0, 0); };
-    var gs = document.getElementById('gosolda'); if (gs) gs.onclick = function () { save(true); S.view = 'solda'; render(); window.scrollTo(0, 0); loadCat().catch(function () { }); };
+    var gs = document.getElementById('gosolda'); if (gs) gs.onclick = function () { save(true); S.view = 'solda'; render(); window.scrollTo(0, 0); loadCat().catch(function () { }); loadSup().catch(function () { }); };
     heResumo(); drawPendentes();
     [].forEach.call(document.querySelectorAll('[data-cover]'), function (bt) {
       bt.onclick = function () {
@@ -1243,11 +1245,56 @@
       .then(function (c) { S.cat = c; DB.put('kv', 'juntasCat', c); return c; })
       .catch(function () { return DB.get('kv', 'juntasCat').then(function (c) { if (!c) throw new Error('Catálogo de juntas indisponível sem internet'); S.cat = c; return c; }); });
   }
+  var SIT_S = [['PONTEADO', 'Ponteado', '#1565c0'], ['SOLDADO', 'Soldado', '#1e8e3e']];
+  function loadSup() {
+    if (S.supCat) return Promise.resolve(S.supCat);
+    return fetch('suportes.json').then(function (r) { if (!r.ok) throw new Error('sem catálogo'); return r.json(); })
+      .then(function (c) { S.supCat = c; DB.put('kv', 'supCat', c); return c; })
+      .catch(function () { return DB.get('kv', 'supCat').then(function (c) { if (!c) throw new Error('Lista de suportes indisponível sem internet'); S.supCat = c; return c; }); });
+  }
+  // busca no caderno de suportes: escolhe a área, procura o número e marca os feitos hoje
+  function supBusca() {
+    loadSup().then(function (c) {
+      var d = S.draft, ja = {}, sel = {}; (d.suportes || []).forEach(function (x) { ja[x.tag] = 1; });
+      var feitos = (S.boot && S.boot.suportes) || {}, areas = Object.keys(c.areas).sort(), area = S.supArea || areas[0], q = '';
+      var b = sheet('<h3>🔩 Suportes</h3><p class="small muted" style="margin:-4px 0 8px">Lista dos cadernos de suportes. Toque nos suportes feitos hoje.</p>' +
+        '<select id="sar">' + areas.map(function (a) { return '<option value="' + a + '"' + (a === area ? ' selected' : '') + '>' + a + ' – ' + esc(c.areas[a]) + '</option>'; }).join('') + '</select>' +
+        '<div class="search" style="margin-top:8px"><input id="sq" inputmode="numeric" placeholder="Número do suporte (ex.: 30)"></div>' +
+        '<p class="small" style="margin:6px 0">Situação em cada número: azul = já ponteado · verde = já soldado</p>' +
+        '<div id="sgr" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px;max-height:42vh;overflow:auto"></div>' +
+        '<label class="f">Situação dos marcados</label><div class="seg" style="display:flex;gap:6px" id="ssit">' + SIT_S.map(function (st, i) { return '<button class="btn sm' + (i ? '' : ' ghost') + '" data-v="' + st[0] + '" style="flex:1">' + st[1] + '</button>'; }).join('') + '</div>' +
+        '<button class="btn block" id="sok" style="margin-top:12px;background:#5d4037;border-color:#5d4037" disabled>Adicionar suportes marcados</button><button class="btn block ghost" id="scanc" style="margin-top:8px">Cancelar</button>');
+      var sit = 'SOLDADO';
+      var des = function () {
+        var nq = q.replace(/\D/g, '');
+        var ls = c.sup.filter(function (x) { return x.area === area && (!nq || String(+x.tag.slice(-4)).indexOf(String(+nq)) === 0 || x.tag.slice(-4).indexOf(nq) >= 0); }).sort(function (x, y) { return x.tag < y.tag ? -1 : 1; });
+        b.querySelector('#sgr').innerHTML = ls.map(function (x) {
+          var f = feitos[x.tag], cor = f ? (f[0] === 'SOLDADO' ? '#1e8e3e' : '#1565c0') : '#fff', on = sel[x.tag];
+          return '<button data-st="' + x.tag + '" style="height:46px;border-radius:12px;font-weight:800;border:3px solid ' + (on ? '#ff6d00' : cor === '#fff' ? '#5d4037' : cor) + ';background:' + cor + ';color:' + (cor === '#fff' ? '#3e2723' : '#fff') + ';' + (ja[x.tag] ? 'opacity:.35' : '') + '">' + x.tag.slice(-4) + (on ? ' ✓' : '') + '</button>';
+        }).join('') || '<p class="empty">Nenhum suporte com esse número.</p>';
+        [].forEach.call(b.querySelectorAll('[data-st]'), function (bt) { bt.onclick = function () { var t = bt.dataset.st; if (ja[t]) return toast('Já está na lista de hoje', 2000); if (sel[t]) delete sel[t]; else sel[t] = 1; des(); }; });
+        var n = Object.keys(sel).length, ok = b.querySelector('#sok'); ok.disabled = !n; ok.textContent = n ? 'Adicionar ' + n + ' suporte(s)' : 'Adicionar suportes marcados';
+      };
+      des();
+      b.querySelector('#sar').onchange = function () { area = S.supArea = this.value; des(); };
+      b.querySelector('#sq').oninput = function () { q = this.value; des(); };
+      [].forEach.call(b.querySelectorAll('#ssit [data-v]'), function (bt) { bt.onclick = function () { sit = bt.dataset.v; [].forEach.call(b.querySelectorAll('#ssit [data-v]'), function (o) { o.classList.toggle('ghost', o !== bt); }); }; });
+      b.querySelector('#scanc').onclick = closeSheet;
+      b.querySelector('#sok').onclick = function () {
+        d.suportes = d.suportes || [];
+        c.sup.filter(function (x) { return sel[x.tag]; }).forEach(function (x) { d.suportes.push({ uid: uid(), area: x.area, doc: x.doc, rev: x.rev, fl: x.fl, tag: x.tag, sit: sit, soldador: S.ultSoldador || '' }); });
+        d.suportes.sort(function (a, z) { return a.tag < z.tag ? -1 : 1; });
+        save(true); closeSheet(); S.view = 'solda'; renderSolda();
+      };
+    }).catch(function (e) { toast(e.message, 4000); });
+  }
   function junLinhas(d) { return (d.juntas || []).filter(function (x) { return x.junta; }); }
   function junResumo(d) {
-    var l = junLinhas(d); if (!l.length) return 'Lançar as juntas soldadas do dia';
+    var l = junLinhas(d), su = (d.suportes || []).filter(function (x) { return x.tag; });
+    if (!l.length && !su.length) return 'Lançar as juntas e os suportes do dia';
     var n = {}; l.forEach(function (x) { n[x.sit || '?'] = (n[x.sit || '?'] || 0) + 1; });
-    return l.length + ' junta(s)' + (n.SOLDADA ? ' · ' + n.SOLDADA + ' soldada(s)' : '') + (n.RAIZ ? ' · ' + n.RAIZ + ' raiz' : '') + (n.PONTEADA ? ' · ' + n.PONTEADA + ' ponteada(s)' : '');
+    return (l.length ? l.length + ' junta(s)' + (n.SOLDADA ? ' · ' + n.SOLDADA + ' soldada(s)' : '') + (n.RAIZ ? ' · ' + n.RAIZ + ' raiz' : '') + (n.PONTEADA ? ' · ' + n.PONTEADA + ' ponteada(s)' : '') : '') +
+      (su.length ? (l.length ? ' · ' : '') + su.length + ' suporte(s)' : '');
   }
   function junKey(area, fl, j) { return area + '|' + fl + '|' + j; }
   // situação conhecida da junta: mapa da Qualidade (verde) e o que já foi lançado em RDAs (servidor e este celular)
@@ -1264,9 +1311,10 @@
     d.juntas.forEach(function (x) { var k = x.area + '|' + x.fl; if (!(k in gi)) { gi[k] = grupos.length; grupos.push({ x: x, l: [] }); } grupos[gi[k]].l.push(x); });
     var nomes = {}; (d.team || []).forEach(function (t) { if (t.nome && stInfo(t.status).w) nomes[t.nome] = 1; });
     d.juntas.forEach(function (x) { if (x.soldador) nomes[x.soldador] = 1; });
+    (d.suportes || []).forEach(function (x) { if (x.soldador) nomes[x.soldador] = 1; });
     var lista = Object.keys(nomes).sort();
-    var h = '<div class="rdahead"><div class="num">🔥 SOLDA DE JUNTAS</div><div class="who">' + esc(S.me.nome) + '</div><div class="meta">' + br(d.date) + ' · ' + esc(d.numero) + '</div></div>' +
-      '<p class="small muted" style="margin:0 0 10px">Busque o isométrico, marque as juntas feitas hoje e informe a situação e o soldador de cada uma. Projeto, folha, linha e diâmetro entram sozinhos.</p>';
+    var h = '<div class="rdahead"><div class="num">🔥 SOLDA DE JUNTAS E SUPORTES</div><div class="who">' + esc(S.me.nome) + '</div><div class="meta">' + br(d.date) + ' · ' + esc(d.numero) + '</div></div>' +
+      '<p class="small muted" style="margin:0 0 10px">Busque o isométrico, marque as juntas feitas hoje e informe a situação e o soldador de cada uma. Projeto, folha, linha e diâmetro entram sozinhos. Os suportes ficam mais abaixo.</p>';
     if (!grupos.length) h += '<div class="card"><p class="empty" style="margin:0">Nenhuma junta lançada hoje.</p></div>';
     grupos.forEach(function (g) {
       var x = g.x;
@@ -1281,12 +1329,35 @@
       });
       h += '</div>';
     });
-    h += '<button class="btn block orange" id="jadd" style="margin-top:4px">🔍 Buscar isométrico e marcar juntas</button>' +
+    h += '<button class="btn block orange" id="jadd" style="margin-top:4px">🔍 Buscar isométrico e marcar juntas</button>';
+    // suportes (cadernos de suportes): TAG SE-área-número, ponteado ou soldado
+    d.suportes = d.suportes || [];
+    h += '<h2 style="margin:18px 0 6px">🔩 Suportes</h2>';
+    if (!d.suportes.length) h += '<div class="card"><p class="empty" style="margin:0">Nenhum suporte lançado hoje.</p></div>';
+    d.suportes.forEach(function (x) {
+      h += '<div class="ativ" data-su="' + x.uid + '" style="margin-top:8px"><div class="ah"><b style="font-size:17px">' + esc(x.tag) + '</b><button class="btn sm danger" data-sdel="' + x.uid + '">Excluir</button></div>' +
+        '<div class="small muted">Área ' + esc(x.area) + ' · ' + esc(x.doc) + ' ' + esc(x.rev) + ' · folha ' + esc(x.fl) + '</div>' +
+        '<div class="seg" style="display:flex;gap:6px;margin:6px 0">' + SIT_S.map(function (st) { var on = x.sit === st[0]; return '<button class="btn sm' + (on ? '' : ' ghost') + '" data-ssit="' + st[0] + '" style="flex:1;' + (on ? 'background:' + st[2] + ';border-color:' + st[2] + ';color:#fff' : '') + '">' + st[1] + '</button>'; }).join('') + '</div>' +
+        '<label class="f" style="margin-top:4px">Soldador</label><select data-ssold><option value="">– escolha –</option>' + lista.map(function (n) { return '<option' + (x.soldador === n ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + (x.soldador && lista.indexOf(x.soldador) < 0 ? '<option selected>' + esc(x.soldador) + '</option>' : '') + '<option value="__outro">Outro (digitar)…</option></select></div>';
+    });
+    h += '<button class="btn block" id="sadd" style="margin-top:8px;background:#5d4037;border-color:#5d4037">🔩 Buscar e marcar suportes</button>' +
       '<div class="bottombar"><button class="btn ghost" id="jvolta">‹ Voltar ao RDA</button></div>';
     $app.innerHTML = h;
     var achar = function (u) { return d.juntas.filter(function (x) { return x.uid === u; })[0]; };
     document.getElementById('jvolta').onclick = function () { save(true); S.view = null; render(); window.scrollTo(0, 0); };
     document.getElementById('jadd').onclick = function () { junBusca(); };
+    document.getElementById('sadd').onclick = function () { supBusca(); };
+    var acharS = function (u) { return d.suportes.filter(function (x) { return x.uid === u; })[0]; };
+    [].forEach.call(document.querySelectorAll('[data-sdel]'), function (b) { b.onclick = function () { if (!confirm('Excluir este suporte?')) return; d.suportes.splice(d.suportes.indexOf(acharS(b.dataset.sdel)), 1); save(); var y = window.scrollY; renderSolda(); window.scrollTo(0, y); }; });
+    [].forEach.call(document.querySelectorAll('[data-su]'), function (box) {
+      var x = acharS(box.dataset.su);
+      [].forEach.call(box.querySelectorAll('[data-ssit]'), function (b) { b.onclick = function () { x.sit = b.dataset.ssit; save(); var y = window.scrollY; renderSolda(); window.scrollTo(0, y); }; });
+      box.querySelector('[data-ssold]').onchange = function () {
+        var v = this.value;
+        if (v === '__outro') { v = (prompt('Nome do soldador') || '').trim().toUpperCase(); if (!v) { this.value = x.soldador || ''; return; } }
+        x.soldador = v; S.ultSoldador = v; save(); var y = window.scrollY; renderSolda(); window.scrollTo(0, y);
+      };
+    });
     [].forEach.call(document.querySelectorAll('[data-jmais]'), function (b) { b.onclick = function () { var k = b.dataset.jmais.split('|'); loadCat().then(function (c) { var iso = c.isos.filter(function (i) { return i.area === k[0] && i.fl === k[1]; })[0]; if (iso) junPick(iso); }).catch(function (e) { toast(e.message, 4000); }); }; });
     [].forEach.call(document.querySelectorAll('[data-jdel]'), function (b) { b.onclick = function () { if (!confirm('Excluir esta junta?')) return; var x = achar(b.dataset.jdel); d.juntas.splice(d.juntas.indexOf(x), 1); save(); renderSolda(); }; });
     [].forEach.call(document.querySelectorAll('[data-ju]'), function (box) {
