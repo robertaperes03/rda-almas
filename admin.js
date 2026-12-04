@@ -26,7 +26,7 @@
     A.pass = ''; A.user = null; lsSet('rda_admin_tok', null); lsSet('rda_admin_user', null); A.tab = 'entregas';
     if ($root) render();
   }
-  var ABAS = [['entregas', '📊 Recebimento'], ['exportar', '📄 RDAs e exportação'], ['importar', '⬆️ Importar'], ['he', '⏱ Horas extras'], ['avisos', '🔔 Avisos'], ['msg', '✉️ Mensagens'], ['folgas', '🏖 Folgas'], ['feriados', '📅 Feriados'], ['cadastro', '🗂 Cadastro base']];
+  var ABAS = [['entregas', '📊 Recebimento'], ['exportar', '📄 RDAs e exportação'], ['importar', '⬆️ Importar'], ['he', '⏱ Horas extras'], ['juntas', '🔥 Juntas'], ['avisos', '🔔 Avisos'], ['msg', '✉️ Mensagens'], ['folgas', '🏖 Folgas'], ['feriados', '📅 Feriados'], ['cadastro', '🗂 Cadastro base']];
   function podeAba(t) { var u = A.user; return !!u && (u.mestre || (u.abas || []).indexOf(t) >= 0); }
   function loadScript(src) {
     return new Promise(function (res, rej) {
@@ -98,7 +98,7 @@
       b.onclick = function () { if (b.dataset.t === 'sair') { sair(); return; } A.tab = b.dataset.t; render(); };
     });
     if (A.tab === 'ajuda') { A.tab = 'entregas'; tourAdmin(true); }
-    if (A.tab === 'whats') whats(); else if (A.tab === 'usuarios') usuarios(); else if (A.tab === 'conta') minhaConta(); else if (A.tab === 'entregas') entregas(); else if (A.tab === 'exportar') exportar(); else if (A.tab === 'feriados') feriados(); else if (A.tab === 'he') horasExtras(); else if (A.tab === 'avisos') avisos(); else if (A.tab === 'msg') mensagens(); else if (A.tab === 'folgas') folgas(); else if (A.tab === 'cadastro') cadastro(); else importar();
+    if (A.tab === 'whats') whats(); else if (A.tab === 'usuarios') usuarios(); else if (A.tab === 'conta') minhaConta(); else if (A.tab === 'entregas') entregas(); else if (A.tab === 'exportar') exportar(); else if (A.tab === 'feriados') feriados(); else if (A.tab === 'he') horasExtras(); else if (A.tab === 'juntas') juntas(); else if (A.tab === 'avisos') avisos(); else if (A.tab === 'msg') mensagens(); else if (A.tab === 'folgas') folgas(); else if (A.tab === 'cadastro') cadastro(); else importar();
   }
 
   function login() {
@@ -466,6 +466,16 @@
             return api('admin_photo', { fileId: f.fileId }, 120000).then(function (ph) {
               var desc = a.desc || (a.tipo ? U().MURO_ATIVS[a.tipo - 1] : '');
               fotos.push({ data: ph.data, caption: 'Atividade ' + (ai + 1) + ' – ' + desc + (f.takenAt ? '  ·  ' + f.takenAt : '') + (f.fileName ? '\n' + f.fileName : '') });
+            }).catch(function () { });
+          });
+        });
+      });
+      (r.juntas || []).forEach(function (x) {
+        (x.fotos || []).forEach(function (f) {
+          if (!f.fileId) return;
+          jobs.push(function () {
+            return api('admin_photo', { fileId: f.fileId }, 120000).then(function (ph) {
+              fotos.push({ data: ph.data, caption: 'Junta ' + x.junta + ' – Área ' + x.area + ' ' + x.fl + ' – ' + x.linha + ' – ' + (x.sit || '') + (f.takenAt ? '  ·  ' + f.takenAt : '') });
             }).catch(function () { });
           });
         });
@@ -953,6 +963,137 @@
     });
   }
 
+  /* ---------- 🔥 Solda de juntas: planilha, avanço e mapas marcados ---------- */
+  var SITC = { SOLDADA: [30, 142, 62], RAIZ: [249, 168, 37], PONTEADA: [21, 101, 192] };
+  function juntas() {
+    var el = document.getElementById('adm');
+    A.jDe = A.jDe || addDays(today(), -30); A.jAte = A.jAte || today();
+    el.innerHTML = '<div class="card"><div class="card-h"><h2>🔥 Solda de juntas</h2></div><p class="small muted" style="margin-top:0">Juntas lançadas pelos encarregados no RDA (botão SOLDA DE JUNTAS). Libere o botão para cada encarregado em <b>Cadastro base › Encarregados</b>.</p>' +
+      '<div class="grid2"><div><label class="f">De</label><input type="date" id="jde" value="' + A.jDe + '"></div><div><label class="f">Até</label><input type="date" id="jate" value="' + A.jAte + '"></div></div>' +
+      '<div class="row" style="margin-top:10px;flex-wrap:wrap"><button class="btn" id="jxls">📊 Excel das juntas do período</button><button class="btn ghost" id="jav">📈 Excel do avanço por folha/linha</button></div><div id="jlist" style="margin-top:10px"><p class="empty">Carregando…</p></div></div>' +
+      '<div class="card"><div class="card-h"><h2>📈 Avanço por folha / linha</h2></div><p class="small muted" style="margin-top:0">Soldada = verde no mapa da Qualidade ou lançada como soldada no RDA. Polegadas = Ø × juntas soldadas.</p><div id="javb"><p class="empty">Carregando…</p></div></div>' +
+      '<div class="card"><div class="card-h"><h2>🗺 Mapas de juntas marcados</h2></div><p class="small muted" style="margin-top:0">Envie uma vez o PDF do mapa de juntas de cada área. Depois é só baixar: sai o mesmo mapa com as juntas lançadas no app pintadas (situação) e a data em que foram feitas.</p><div id="jmap"><p class="empty">Carregando…</p></div></div>';
+    var dt = function () { A.jDe = document.getElementById('jde').value; A.jAte = document.getElementById('jate').value; juntas(); };
+    document.getElementById('jde').onchange = dt; document.getElementById('jate').onchange = dt;
+    Promise.all([fetch('juntas.json').then(function (r) { return r.json(); }), api('admin_juntas', {}, 120000)]).then(function (x) {
+      var cat = x[0], all = x[1].juntas || [], mapas = x[1].mapas || {};
+      A.jCat = cat; A.jAll = all; A.jMapas = mapas;
+      var per = all.filter(function (j) { return j.date >= A.jDe && j.date <= A.jAte; });
+      // lista do período
+      var n = { SOLDADA: 0, RAIZ: 0, PONTEADA: 0 }, pol = 0; per.forEach(function (j) { n[j.sit] = (n[j.sit] || 0) + 1; if (j.sit === 'SOLDADA') pol += j.diam || 0; });
+      document.getElementById('jlist').innerHTML = per.length ? '<p style="margin:0 0 6px"><b>' + per.length + ' lançamento(s)</b> · ' + n.SOLDADA + ' soldada(s) · ' + n.RAIZ + ' raiz · ' + n.PONTEADA + ' ponteada(s) · <b>' + fmtN(pol) + ' pol</b> soldadas</p>' +
+        '<div style="max-height:320px;overflow:auto"><table class="tbl" style="width:100%;font-size:13px"><tr><th>Data</th><th>Encarregado</th><th>Área/FL</th><th>Junta</th><th>Situação</th><th>Soldador</th></tr>' +
+        per.slice().sort(function (a, b) { return (b.date + a.area + a.fl + a.junta).localeCompare(a.date + b.area + b.fl + b.junta); }).map(function (j) { return '<tr><td>' + br(j.date).slice(0, 5) + '</td><td>' + esc(j.enc.split(' ')[0]) + '</td><td>' + esc(j.area + ' ' + j.fl) + '</td><td><b>' + esc(j.junta) + '</b></td><td>' + esc(j.sit) + '</td><td>' + esc(j.soldador) + '</td></tr>'; }).join('') + '</table></div>'
+        : '<p class="empty">Nenhuma junta lançada no período.</p>';
+      document.getElementById('jxls').onclick = function () { jXlsx(per); };
+      // avanço
+      var av = jAvanco(cat, all);
+      document.getElementById('javb').innerHTML = Object.keys(cat.areas).map(function (a) {
+        var ls = av.filter(function (r) { return r.area === a; }); if (!ls.length) return '';
+        var t = ls.reduce(function (s, r) { s.tot += r.tot; s.sol += r.sol; s.raiz += r.raiz; s.pont += r.pont; s.pol += r.pol; s.polTot += r.polTot; return s; }, { tot: 0, sol: 0, raiz: 0, pont: 0, pol: 0, polTot: 0 });
+        return '<details style="margin-bottom:8px"><summary style="cursor:pointer;font-weight:700">Área ' + a + ' – ' + esc(cat.areas[a]) + ' · ' + t.sol + '/' + t.tot + ' soldadas (' + Math.round(t.sol / t.tot * 100) + '%) · ' + fmtN(t.pol) + ' de ' + fmtN(t.polTot) + ' pol</summary>' +
+          '<div style="overflow:auto"><table class="tbl" style="width:100%;font-size:13px"><tr><th>Folha</th><th>Linha</th><th>Juntas</th><th>Soldadas</th><th>Raiz</th><th>Pont.</th><th>Pend.</th><th>%</th></tr>' +
+          ls.map(function (r) { return '<tr><td>' + r.fl + '</td><td style="font-size:11px">' + esc(r.linha) + '</td><td>' + r.tot + '</td><td>' + r.sol + '</td><td>' + r.raiz + '</td><td>' + r.pont + '</td><td>' + (r.tot - r.sol - r.raiz - r.pont) + '</td><td><b>' + Math.round(r.sol / r.tot * 100) + '%</b></td></tr>'; }).join('') + '</table></div></details>';
+      }).join('');
+      document.getElementById('jav').onclick = function () { jAvXlsx(cat, av); };
+      // mapas
+      document.getElementById('jmap').innerHTML = Object.keys(cat.areas).map(function (a) {
+        var m = mapas[a];
+        return '<div class="rdaline" style="align-items:center"><div class="tx"><b>Área ' + a + ' – ' + esc(cat.areas[a]) + '</b><small>' + (m ? '📄 ' + esc(m.name) + ' · enviado em ' + esc(m.em) : '⚠️ PDF do mapa ainda não enviado') + '</small></div>' +
+          '<div class="row" style="flex:0 0 auto;gap:6px"><label class="btn sm ghost" style="margin:0">📤 ' + (m ? 'Trocar' : 'Enviar') + ' PDF<input type="file" accept="application/pdf" class="hidden" data-jup="' + a + '"></label>' + (m ? '<button class="btn sm" data-jdl="' + a + '">🗺 Baixar marcado</button>' : '') + '</div></div>';
+      }).join('');
+      [].forEach.call(document.querySelectorAll('[data-jup]'), function (inp) {
+        inp.onchange = function () {
+          var f = inp.files[0]; if (!f) return; var a = inp.dataset.jup;
+          if (f.name.indexOf(a) < 0 && !confirm('O nome do arquivo não tem "' + a + '". É mesmo o mapa da área ' + a + '?')) return;
+          busy('Enviando mapa da área ' + a + '…');
+          var rd = new FileReader(); rd.onload = function () { api('admin_mapaUpload', { area: a, name: f.name, data: rd.result }, 300000).then(function () { done('Mapa da área ' + a + ' guardado ✓'); juntas(); }).catch(function (e) { done('Erro: ' + e.message); }); }; rd.readAsDataURL(f);
+        };
+      });
+      [].forEach.call(document.querySelectorAll('[data-jdl]'), function (b) { b.onclick = function () { jMapa(b.dataset.jdl); }; });
+    }).catch(function (e) { el.querySelector('#jlist').innerHTML = '<p class="empty">Erro: ' + esc(e.message) + '</p>'; });
+  }
+  function fmtN(v) { return (Math.round((v || 0) * 10) / 10).toString().replace('.', ','); }
+  function jChave(a, fl, j) { return a + '|' + fl + '|' + j; }
+  // situação mais avançada de cada junta lançada no app (com a data em que chegou a ela)
+  function jMelhor(all) {
+    var rk = { PONTEADA: 1, RAIZ: 2, SOLDADA: 3 }, o = {};
+    all.forEach(function (j) { var k = jChave(j.area, j.fl, j.junta), a = o[k]; if (!a || (rk[j.sit] || 0) > (rk[a.sit] || 0) || ((rk[j.sit] || 0) === (rk[a.sit] || 0) && j.date < a.date)) o[k] = j; });
+    return o;
+  }
+  function jAvanco(cat, all) {
+    var m = jMelhor(all);
+    return cat.isos.map(function (i) {
+      var r = { area: i.area, fl: i.fl, linha: i.linha, diam: i.diam, doc: i.doc, rev: i.rev, tot: i.j.length, sol: 0, raiz: 0, pont: 0, q: 0, pol: 0, polTot: i.j.length * i.diam };
+      i.j.forEach(function (x) {
+        var a = m[jChave(i.area, i.fl, x[0])], q = x[3].charAt(0) === 'V';
+        if (q) r.q++;
+        if (q || (a && a.sit === 'SOLDADA')) { r.sol++; r.pol += i.diam; } else if (a && a.sit === 'RAIZ') r.raiz++; else if (a && a.sit === 'PONTEADA') r.pont++;
+      });
+      return r;
+    });
+  }
+  function jXlsx(per) {
+    busy('Montando planilha…');
+    loadScript('jszip.min.js').then(function () { return loadScript('xlsxw.js'); }).then(function () {
+      var rows = [['DATA', 'Nº RDA', 'ENCARREGADO', 'DISCIPLINA', 'ÁREA', 'ISOMÉTRICO', 'REV', 'FOLHA', 'LINHA', 'DIÂMETRO (pol)', 'JUNTA', 'SITUAÇÃO', 'SOLDADOR', 'FOTOS']];
+      per.slice().sort(function (a, b) { return (a.date + a.area + a.fl + a.junta).localeCompare(b.date + b.area + b.fl + b.junta); }).forEach(function (j) { rows.push([br(j.date), j.num, j.enc, j.disc, j.area, j.doc, j.rev, j.fl, j.linha, j.diam, j.junta, j.sit, j.soldador, j.fotos]); });
+      return window.makeXlsx([{ name: 'Juntas', rows: rows }]).then(function (blob) { download(blob, A.jDe + ' a ' + A.jAte + ' - Solda de juntas.xlsx'); done('Planilha pronta ✓ (' + per.length + ' juntas)'); });
+    }).catch(function (e) { done('Erro: ' + e.message); });
+  }
+  function jAvXlsx(cat, av) {
+    busy('Montando planilha…');
+    loadScript('jszip.min.js').then(function () { return loadScript('xlsxw.js'); }).then(function () {
+      var rows = [['ÁREA', 'NOME DA ÁREA', 'ISOMÉTRICO', 'REV', 'FOLHA', 'LINHA', 'Ø (pol)', 'JUNTAS', 'SOLDADAS', 'SOLDADAS NO MAPA DA QUALIDADE', 'RAIZ', 'PONTEADAS', 'PENDENTES', '% SOLDADO', 'POL SOLDADAS', 'POL TOTAL']];
+      av.forEach(function (r) { rows.push([r.area, cat.areas[r.area] || '', r.doc, r.rev, r.fl, r.linha, r.diam, r.tot, r.sol, r.q, r.raiz, r.pont, r.tot - r.sol - r.raiz - r.pont, Math.round(r.sol / r.tot * 1000) / 10, r.pol, r.polTot]); });
+      var lin = {}; av.forEach(function (r) { var k = r.area + '|' + r.linha; var l = lin[k] = lin[k] || [r.area, r.linha, 0, 0, 0, 0, 0, 0]; l[2] += r.tot; l[3] += r.sol; l[4] += r.raiz; l[5] += r.pont; l[6] += r.pol; l[7] += r.polTot; });
+      var rl = [['ÁREA', 'LINHA', 'JUNTAS', 'SOLDADAS', 'RAIZ', 'PONTEADAS', 'POL SOLDADAS', 'POL TOTAL', '% SOLDADO']].concat(Object.keys(lin).map(function (k) { var l = lin[k]; return l.concat([Math.round(l[3] / l[2] * 1000) / 10]); }));
+      return window.makeXlsx([{ name: 'Por folha', rows: rows }, { name: 'Por linha', rows: rl }]).then(function (blob) { download(blob, today() + ' - Avanco de solda de juntas.xlsx'); done('Planilha pronta ✓'); });
+    }).catch(function (e) { done('Erro: ' + e.message); });
+  }
+  // baixa o mapa da área e pinta as juntas lançadas no app (situação + data)
+  function jMapa(area) {
+    busy('Baixando o mapa da área ' + area + '…');
+    Promise.all([loadScript('pdf-lib.min.js'), api('admin_mapaGet', { area: area }, 300000)]).then(function (x) {
+      busy('Marcando as juntas…');
+      var L = window.PDFLib, raw = Uint8Array.from(atob(x[1].data), function (c) { return c.charCodeAt(0); });
+      return L.PDFDocument.load(raw).then(function (pdf) {
+        return Promise.all([pdf.embedFont(L.StandardFonts.HelveticaBold), pdf.embedFont(L.StandardFonts.Helvetica)]).then(function (fs) {
+          var fb = fs[0], fn = fs[1], m = jMelhor(A.jAll || []), pages = pdf.getPages(), marcadas = 0;
+          A.jCat.isos.filter(function (i) { return i.area === area; }).forEach(function (iso) {
+            var pg = pages[iso.pg]; if (!pg) return;
+            var n = 0;
+            iso.j.forEach(function (jj) {
+              var a = m[jChave(area, iso.fl, jj[0])]; if (!a) return;
+              var c = SITC[a.sit] || [120, 120, 120], cx = jj[1], cy = jj[2], r = 17;
+              pg.drawCircle({ x: cx, y: cy, size: r, color: L.rgb(c[0] / 255, c[1] / 255, c[2] / 255), borderColor: L.rgb(1, 0.43, 0), borderWidth: 3 });
+              var tw = fb.widthOfTextAtSize(jj[0], 13);
+              pg.drawText(jj[0], { x: cx - tw / 2, y: cy - 4.5, size: 13, font: fb, color: a.sit === 'RAIZ' ? L.rgb(0, 0, 0) : L.rgb(1, 1, 1) });
+              var lab = br(a.date).slice(0, 5) + ' ' + (a.sit === 'SOLDADA' ? 'SOLD.' : a.sit === 'RAIZ' ? 'RAIZ' : 'PONT.'), lw = fb.widthOfTextAtSize(lab, 8.5);
+              pg.drawRectangle({ x: cx - lw / 2 - 2, y: cy - r - 13, width: lw + 4, height: 11, color: L.rgb(1, 1, 1), borderColor: L.rgb(1, 0.43, 0), borderWidth: 0.8 });
+              pg.drawText(lab, { x: cx - lw / 2, y: cy - r - 10.5, size: 8.5, font: fb, color: L.rgb(0.75, 0.2, 0) });
+              n++; marcadas++;
+            });
+            // legenda do app no rodapé da folha
+            var lx = 150, ly = pg.getHeight() - 78;
+            pg.drawRectangle({ x: lx, y: ly, width: 455, height: 40, color: L.rgb(1, 1, 1), borderColor: L.rgb(1, 0.43, 0), borderWidth: 1.2 });
+            pg.drawText('LANÇAMENTOS DO APP RDA (até ' + br(today()) + ') – ' + n + ' junta(s) nesta folha', { x: lx + 8, y: ly + 26, size: 9, font: fb, color: L.rgb(0.75, 0.2, 0) });
+            [['SOLDADA', 'Soldada'], ['RAIZ', 'Raiz'], ['PONTEADA', 'Ponteada']].forEach(function (s, i) {
+              var c = SITC[s[0]], x0 = lx + 14 + i * 95;
+              pg.drawCircle({ x: x0, y: ly + 11, size: 6, color: L.rgb(c[0] / 255, c[1] / 255, c[2] / 255), borderColor: L.rgb(1, 0.43, 0), borderWidth: 1.5 });
+              pg.drawText(s[1], { x: x0 + 10, y: ly + 8, size: 8.5, font: fn, color: L.rgb(0, 0, 0) });
+            });
+            pg.drawText('Borda laranja + data = lançado no RDA', { x: lx + 290, y: ly + 8, size: 8, font: fn, color: L.rgb(0.3, 0.3, 0.3) });
+          });
+          return pdf.save().then(function (bytes) {
+            download(new Blob([bytes], { type: 'application/pdf' }), 'Area ' + area + ' - Mapa de juntas marcado - ' + today() + '.pdf');
+            done('Mapa pronto ✓ (' + marcadas + ' junta(s) marcada(s))');
+          });
+        });
+      });
+    }).catch(function (e) { done('Erro: ' + e.message); });
+  }
+
   /* ---------- Horas extras: aprovação e documentos ---------- */
   // lista nominal de hora extra em Excel (uma linha por pessoa)
   function heXlsx(pedidos, arquivo, aba) {
@@ -1290,7 +1431,7 @@
     var ativos = j.encarregados.filter(function (e) { return e.ativo && ok(e); }), inat = j.encarregados.filter(function (e) { return !e.ativo && ok(e); });
     var linha = function (e) {
       return '<div class="rdaline" data-ed="' + esc(e.nome) + '" style="cursor:pointer"><div class="tx"><b>' + esc(e.nome) + '</b><small>' + esc(e.curto) + ' · ' + esc(e.disciplina) + (e.supervisor ? ' · sup. ' + esc(e.supervisor) : '') + ' · ' + e.equipe + ' na equipe</small></div>' +
-        (e.modelo === 'MURO' ? '<span class="tag">Muro</span>' : '') + (e.armacao ? '<span class="tag" style="background:#e0f2f1;color:#00695c">🔩 Armação</span>' : '') + (e.ativo ? (e.cobra ? '<span class="tag" style="background:#e6f4ea;color:#1e8e3e">Cobra RDA</span>' : e.papel ? '<span class="tag" style="background:#fff4e5;color:#a34600">📝 RDA em papel</span>' : '<span class="tag">Não cobra</span>') : '') + '<span class="muted">›</span></div>';
+        (e.modelo === 'MURO' ? '<span class="tag">Muro</span>' : '') + (e.armacao ? '<span class="tag" style="background:#e0f2f1;color:#00695c">🔩 Armação</span>' : '') + (e.solda ? '<span class="tag" style="background:#fbe9e7;color:#bf360c">🔥 Solda</span>' : '') + (e.ativo ? (e.cobra ? '<span class="tag" style="background:#e6f4ea;color:#1e8e3e">Cobra RDA</span>' : e.papel ? '<span class="tag" style="background:#fff4e5;color:#a34600">📝 RDA em papel</span>' : '<span class="tag">Não cobra</span>') : '') + '<span class="muted">›</span></div>';
     };
     var grupos = {}; ativos.forEach(function (e) { (grupos[e.disciplina] = grupos[e.disciplina] || []).push(e); });
     var h = '<div class="card"><div class="row" style="align-items:center"><input id="ebusca" placeholder="🔍 Procurar" value="' + esc(f) + '"><button class="btn" id="enovo" style="flex:0 0 auto">＋ Novo</button></div>' +
@@ -1308,7 +1449,7 @@
   }
 
   function encForm(e, j) {
-    var novo = !e; e = e || { nome: '', curto: '', disciplina: '', supervisor: '', modelo: 'PADRAO', ativo: true, cobra: true, armacao: false, equipe: 0 };
+    var novo = !e; e = e || { nome: '', curto: '', disciplina: '', supervisor: '', modelo: 'PADRAO', ativo: true, cobra: true, armacao: false, solda: false, equipe: 0 };
     var b = sheetUI('<h3>' + (novo ? 'Novo encarregado' : 'Editar encarregado') + '</h3>' +
       '<label class="f" style="margin-top:0">Nome completo</label><input id="cn" value="' + esc(e.nome) + '" autocapitalize="characters">' +
       '<label class="f">Nome curto</label><input id="cc" value="' + esc(e.curto) + '" autocapitalize="characters" placeholder="Ex.: ' + esc((e.nome || 'MARCIO JOEL').split(' ').slice(0, 2).join(' ')) + '"><p class="small muted" style="margin:4px 0 0">Vai no número do RDA: RDA-' + esc(e.cod || 'CIV') + '-<b>NOME CURTO</b>-0001' + (novo ? '' : '. Mudar o nome curto muda o número dos próximos RDAs.') + '</p>' +
@@ -1317,9 +1458,10 @@
       '<label class="f">Modelo de RDA</label><select id="cm"><option value="PADRAO"' + (e.modelo !== 'MURO' ? ' selected' : '') + '>Padrão</option><option value="MURO"' + (e.modelo === 'MURO' ? ' selected' : '') + '>Muro (fiadas)</option></select>' +
       '<label class="f">Como faz o RDA</label><select id="cb"><option value="APP"' + (e.cobra ? ' selected' : '') + '>📱 Pelo app (cobra RDA e recebe alertas)</option><option value="PAPEL"' + (e.papel ? ' selected' : '') + '>📝 Em papel / manual (controle de entrega, sem alertas no app)</option><option value="NAO"' + (!e.cobra && !e.papel ? ' selected' : '') + '>Não faz RDA</option></select>' +
       '<label class="person" style="cursor:pointer;margin-top:10px"><input type="checkbox" id="carm"' + (e.armacao ? ' checked' : '') + ' style="width:28px;height:28px;min-height:0;flex:0 0 28px"><div class="pinfo"><b>🔩 Relatório de montagem de armação</b><small>Mostra o botão MONTAGEM DE ARMAÇÃO no RDA deste encarregado</small></div></label>' +
+      '<label class="person" style="cursor:pointer;margin-top:10px"><input type="checkbox" id="csol"' + (e.solda ? ' checked' : '') + ' style="width:28px;height:28px;min-height:0;flex:0 0 28px"><div class="pinfo"><b>🔥 Solda de juntas (tubulação)</b><small>Mostra o botão SOLDA DE JUNTAS no RDA deste encarregado</small></div></label>' +
       '<div class="row" style="margin-top:14px">' + (novo ? '' : '<button class="btn ' + (e.ativo ? 'danger' : 'ghost') + '" id="cat">' + (e.ativo ? 'Desativar' : 'Reativar') + '</button>') + '<button class="btn" id="cok">' + (novo ? 'Cadastrar' : 'Salvar') + '</button></div>');
     var val = function () {
-      return { nome: b.querySelector('#cn').value, curto: b.querySelector('#cc').value, disciplina: b.querySelector('#cd').value, supervisor: b.querySelector('#cs').value, modelo: b.querySelector('#cm').value, cobra: b.querySelector('#cb').value === 'APP', papel: b.querySelector('#cb').value === 'PAPEL', armacao: b.querySelector('#carm').checked, ativo: e.ativo };
+      return { nome: b.querySelector('#cn').value, curto: b.querySelector('#cc').value, disciplina: b.querySelector('#cd').value, supervisor: b.querySelector('#cs').value, modelo: b.querySelector('#cm').value, cobra: b.querySelector('#cb').value === 'APP', papel: b.querySelector('#cb').value === 'PAPEL', armacao: b.querySelector('#carm').checked, solda: b.querySelector('#csol').checked, ativo: e.ativo };
     };
     var enviar = function (v, hist) {
       busy('Salvando…');
