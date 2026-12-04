@@ -274,27 +274,64 @@
     });
     p.cols([{ t: 'TOTAL: ' + ls.length + ' junta(s)  ·  soldadas ' + n.SOLDADA + '  ·  raiz ' + n.RAIZ + '  ·  ponteadas ' + n.PONTEADA + '  ·  polegadas soldadas (Ø × juntas): ' + nfmt(pol, 1), bold: true, align: 'left' }], [CW], p.y, RH, { size: 7.2, fill: LGRAY }); p.y += RH;
   }
-  /** Formulário de solda de juntas para preencher no papel (em branco ou com as juntas pendentes dos isométricos escolhidos) */
+  /** Formulário de solda de juntas para preencher no papel – feito para ser lançado depois no app (área + folha + junta) */
   window.buildJuntasBrancoPdf = function (r, opts, doc) {
     opts = opts || {};
     var start = newDocPage(doc), p = new Pdf(doc), d = doc, ls = (r.linhas || []).slice();
-    var ws = [12, 34, 42, 10, 14, 9, 9, 9, 41, 14], RH = 7.2;
+    var AREAS = ['1011', '1015', '1026', '2050'];
+    var ws = [8, 11, 11, 11, 11, 16, 20, 10, 10, 10, 18, 58], RH = 8.4, CINZA = [235, 238, 243], EX = [120, 120, 120];
+    var sold = (r.soldadores || []).slice(0, 6); while (sold.length < 6) sold.push('');
+    var item = 0;
     var top = function (cont) {
       p.y = simpleHeader(p, 'SOLDA DE JUNTAS – TUBULAÇÃO' + (cont ? ' (continuação)' : ''), 'DATA:  ____/____/______', opts.logo);
-      p.cols([{ t: 'SUPERVISOR', bold: true, align: 'left' }, { t: r.supervisor || '', align: 'left' }, { t: 'Nº RDA', bold: true }, ''], [36, 92, 22, 44], p.y, 6, { size: 7.5 }); p.y += 6;
-      p.cols([{ t: 'ENCARREGADO', bold: true, align: 'left' }, { t: r.enc || '', align: 'left' }], [36, 158], p.y, 6, { size: 7.5 }); p.y += 6;
-      p.cols([{ t: 'SITUAÇÃO: marque um X em  P = ponteada   ·   R = raiz   ·   S = soldada.   Use uma linha por junta.', align: 'left', size: 6.8 }], [CW], p.y, 5.5, { size: 6.8, fill: LGRAY }); p.y += 7.5;
-      p.cols(['ÁREA', 'ISOMÉTRICO / FOLHA', 'LINHA', 'Ø (pol)', 'JUNTA', 'P', 'R', 'S', 'SOLDADOR', 'DATA'], ws, p.y, 8, { bold: true, fill: GRAY, size: 6.3, wrap: true }); p.y += 8;
+      p.cols([{ t: 'ENCARREGADO', bold: true, align: 'left' }, { t: r.enc || '', align: 'left', bold: true, size: 8 }, { t: 'SUPERVISOR', bold: true }, { t: r.supervisor || '', align: 'left' }], [26, 80, 24, 64], p.y, 6.5, { size: 7.5 }); p.y += 6.5;
+      p.cols([{ t: 'TURNO', bold: true, align: 'left' }, { t: '(   ) DIURNO        (   ) NOTURNO', align: 'left' }, { t: 'Nº RDA', bold: true }, ''], [26, 80, 24, 64], p.y, 6.5, { size: 7.5 }); p.y += 6.5;
+      if (cont) { p.y += 2; } else {
+        // soldadores do dia: na tabela escreve só o número
+        p.y += 2;
+        p.cell('SOLDADORES DO DIA  –  na tabela, escreva só o NÚMERO do soldador', M, p.y, CW, 6, { bold: true, fill: GRAY, size: 7.5 }); p.y += 6;
+        for (var k = 0; k < 3; k++) {
+          p.cols([{ t: String(k + 1), bold: true, size: 10, fill: CINZA }, { t: sold[k], align: 'left', size: 8 }, { t: String(k + 4), bold: true, size: 10, fill: CINZA }, { t: sold[k + 3], align: 'left', size: 8 }], [10, 87, 10, 87], p.y, 7, { size: 8 }); p.y += 7;
+        }
+        p.y += 2;
+        p.cell('COMO PREENCHER:  uma linha por junta  ·  marque X na ÁREA  ·  escreva o nº da FOLHA (FL) e da JUNTA como estão no isométrico  ·  marque X na SITUAÇÃO: P = ponteada, R = raiz, S = soldada  ·  em OBSERVAÇÃO: reparo, corte, etc.', M, p.y, CW, 9, { size: 6.8, align: 'left', wrap: true, fill: LGRAY }); p.y += 11;
+      }
+      // cabeçalho em 2 níveis
+      var x = M, y = p.y, h1 = 5.5, h2 = 5.5;
+      p.cell('Nº', x, y, ws[0], h1 + h2, { bold: true, fill: GRAY, size: 7 }); x += ws[0];
+      p.cell('ÁREA (marque X)', x, y, 44, h1, { bold: true, fill: GRAY, size: 6.5 });
+      AREAS.forEach(function (a, i) { p.cell(a, x + i * 11, y + h1, 11, h2, { bold: true, fill: GRAY, size: 7 }); }); x += 44;
+      p.cell('FOLHA', x, y, ws[5], h1 + h2, { bold: true, fill: GRAY, size: 7 }); p.text('FL', x, y + h1 + 0.5, ws[5], h2, { size: 6, color: [90, 90, 90] }); x += ws[5];
+      p.cell('JUNTA', x, y, ws[6], h1 + h2, { bold: true, fill: GRAY, size: 7 }); x += ws[6];
+      p.cell('SITUAÇÃO (X)', x, y, 30, h1, { bold: true, fill: GRAY, size: 6.5 });
+      ['P', 'R', 'S'].forEach(function (a, i) { p.cell(a, x + i * 10, y + h1, 10, h2, { bold: true, fill: GRAY, size: 7.5 }); }); x += 30;
+      p.cell('SOLDADOR (nº)', x, y, ws[10], h1 + h2, { bold: true, fill: GRAY, size: 6, wrap: true }); x += ws[10];
+      p.cell('OBSERVAÇÃO', x, y, ws[11], h1 + h2, { bold: true, fill: GRAY, size: 7 });
+      p.y += h1 + h2;
+      if (!cont) { // linha de exemplo
+        p.cols([{ t: 'ex.', color: EX }, '', '', '', { t: 'X', color: EX, bold: true, size: 9 }, { t: '04', color: EX, size: 9 }, { t: '13', color: EX, size: 9 }, '', '', { t: 'X', color: EX, bold: true, size: 9 }, { t: '1', color: EX, size: 9 }, { t: 'exemplo – não lançar', color: EX, align: 'left', size: 6.5 }], ws, p.y, 6.5, { size: 7, fill: [248, 248, 248] }); p.y += 6.5;
+      }
     };
     top(false);
     var linha = function (x) {
-      if (p.y + RH > BOT - 4) { d.addPage(); top(true); }
-      var cells = x ? [x.area || '', (x.doc || '') + ' ' + (x.fl || '') + ' ' + (x.rev || ''), x.linha || '', String(x.diam || '').replace('.', ','), { t: x.junta || '', bold: true }, '', '', '', '', ''] : ['', '', '', '', '', '', '', '', '', ''];
-      p.cols(cells.map(function (c, i) { return typeof c === 'object' ? c : { t: c, wrap: i === 1 || i === 2, size: i === 1 || i === 2 ? 5.6 : 7 }; }), ws, p.y, RH, { size: 7 }); p.y += RH;
+      if (p.y + RH > BOT - 12) { fecho(); d.addPage(); top(true); }
+      item++;
+      var c = [{ t: String(item), size: 6.5, color: [110, 110, 110] }];
+      AREAS.forEach(function (a) { c.push(x && x.area === a ? { t: 'X', bold: true, size: 10 } : ''); });
+      c.push(x ? { t: String(x.fl || '').replace(/^FL/, ''), bold: true, size: 10 } : '');
+      c.push(x ? { t: x.junta || '', bold: true, size: 10 } : '');
+      c.push('', '', '', '');
+      c.push(x ? { t: x.linha || '', align: 'left', size: 5.6, color: [110, 110, 110] } : '');
+      p.cols(c, ws, p.y, RH, { size: 8 }); p.y += RH;
+    };
+    var fecho = function () {
+      var y = BOT - 10;
+      p.cols([{ t: 'Preenchido por:', bold: true, align: 'left' }, '', { t: 'Lançado no app em:', bold: true, align: 'left' }, { t: '____/____/______  por: ______________', align: 'left' }], [26, 70, 30, 68], y, 7, { size: 7 });
     };
     ls.forEach(linha);
     var vazias = r.vazias == null ? 999 : r.vazias, n = 0;
-    while (n < vazias && p.y + RH <= BOT - 4) { linha(null); n++; }
+    while (n < vazias && p.y + RH <= BOT - 12) { linha(null); n++; }
+    fecho();
     pageFooter(doc, start, 'Solda de juntas – formulário de campo  ·  ' + (r.enc || '') + '  ·  impresso em ' + (r.impressoEm || ''));
     return doc;
   };
