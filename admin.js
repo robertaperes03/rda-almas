@@ -604,7 +604,7 @@
               var hp = { branco: true, impressoEm: hoje, enc: n, supervisor: e.supervisor || '', equipe: team, pessoas: [] };
               for (var k = 0; k < cop; k++) {
                 if (tipo === 'rda' || tipo === 'ambos') window.buildRdaPdf(JSON.parse(JSON.stringify(r)), { logo: logo }, doc);
-                if ((tipo === 'rda' || tipo === 'ambos') && e.solda || tipo === 'juntas') window.buildJuntasBrancoPdf({ enc: n, supervisor: e.supervisor || '', impressoEm: hoje, linhas: [] }, { logo: logo }, doc);
+                if ((tipo === 'rda' || tipo === 'ambos') && e.solda || tipo === 'juntas') window.buildJuntasBrancoPdf({ enc: n, supervisor: e.supervisor || '', impressoEm: hoje, linhas: [], soldadores: team.filter(function (p) { return /SOLDAD/.test(norm(p.funcao)); }).map(function (p) { return p.nome; }) }, { logo: logo }, doc);
                 if (tipo === 'he' || tipo === 'ambos') window.buildPermissaoPdf(hp, { logo: logo }, doc);
               }
             });
@@ -1020,10 +1020,10 @@
   // 📝 juntas no papel: imprimir o formulário e lançar o que voltou preenchido
   function jEncs() {
     return api('admin_quadro', {}, 120000).then(function (j) {
-      var encs = j.encarregados || {}, eq = {};
-      (j.pessoas || []).forEach(function (p) { if (p.enc && p.enc !== j.livre && p.enc !== 'DESLIGADO') (eq[p.enc] = eq[p.enc] || []).push(p.nome); });
+      var encs = j.encarregados || {}, eq = {}, sol = {};
+      (j.pessoas || []).forEach(function (p) { if (p.enc && p.enc !== j.livre && p.enc !== 'DESLIGADO') { (eq[p.enc] = eq[p.enc] || []).push(p.nome); if (/SOLDAD/.test(norm(p.funcao))) (sol[p.enc] = sol[p.enc] || []).push(p.nome); } });
       var nomes = Object.keys(encs).filter(function (n) { return encs[n].ativo !== false; }).sort(function (a, c) { return (encs[c].solda ? 1 : 0) - (encs[a].solda ? 1 : 0) || a.localeCompare(c); });
-      return { encs: encs, eq: eq, nomes: nomes };
+      return { encs: encs, eq: eq, sol: sol, nomes: nomes };
     });
   }
   // escolhe isométricos (busca por área, folha ou linha)
@@ -1071,7 +1071,7 @@
           var agora = new Date(), hoje = ('0' + agora.getDate()).slice(-2) + '/' + ('0' + (agora.getMonth() + 1)).slice(-2) + '/' + agora.getFullYear();
           prepPdf().then(function (logo) {
             return window.newPdfDoc().then(function (doc) {
-              for (var k = 0; k < fol; k++) window.buildJuntasBrancoPdf({ enc: n, supervisor: e.supervisor || '', impressoEm: hoje, linhas: k === 0 ? linhas : [] }, { logo: logo }, doc);
+              for (var k = 0; k < fol; k++) window.buildJuntasBrancoPdf({ enc: n, supervisor: e.supervisor || '', impressoEm: hoje, linhas: k === 0 ? linhas : [], soldadores: (E.sol[n] || []).slice().sort() }, { logo: logo }, doc);
               return doc.save('Solda de juntas - formulario - ' + n + '.pdf');
             });
           }).then(function () { done('PDF pronto ✓' + (linhas.length ? ' (' + linhas.length + ' juntas pendentes impressas)' : '')); }).catch(function (e) { done('Erro: ' + e.message); });
@@ -1098,7 +1098,7 @@
               '<div class="grid2"><select data-jps="' + k + '"><option value="">Situação…</option>' + ['PONTEADA', 'RAIZ', 'SOLDADA'].map(function (s) { return '<option' + (x.sit === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>' +
               '<input data-jpo="' + k + '" list="jpsl" placeholder="Soldador" value="' + esc(x.soldador || '') + '" autocapitalize="characters"></div></div>';
           }).join('') : '<p class="empty">Nenhuma junta lançada para este dia.</p>') + '</div>' +
-          '<button class="btn ghost block" id="jpadd" style="margin-top:8px">＋ Juntas de um isométrico</button>' +
+          '<div class="row" style="margin-top:8px"><button class="btn orange" id="jpdig">⌨️ Digitar do formulário</button><button class="btn ghost" id="jpadd">＋ Pelo isométrico</button></div>' +
           '<div class="row" style="margin-top:10px"><button class="btn ghost" id="jpno">Cancelar</button><button class="btn" id="jpok">Salvar (' + ls.length + ')</button></div>');
         b.querySelector('#jpe').onchange = function () { A.jPapEnc = this.value; jPapel(this.value, b.querySelector('#jpd').value); };
         b.querySelector('#jpd').onchange = function () { A.jPapDia = this.value; jPapel(b.querySelector('#jpe').value, this.value); };
@@ -1106,6 +1106,42 @@
         [].forEach.call(b.querySelectorAll('[data-jpx]'), function (x) { x.onclick = function () { ls.splice(+x.dataset.jpx, 1); tela(); }; });
         [].forEach.call(b.querySelectorAll('[data-jps]'), function (x) { x.onchange = function () { ls[+x.dataset.jps].sit = x.value; }; });
         [].forEach.call(b.querySelectorAll('[data-jpo]'), function (x) { x.oninput = function () { ls[+x.dataset.jpo].soldador = x.value.toUpperCase(); }; });
+        // digitação na mesma ordem do formulário de papel: área, folha, junta, situação, nº do soldador
+        b.querySelector('#jpdig').onclick = function () {
+          var sd = (E.sol[enc] || []).slice().sort().slice(0, 6); while (sd.length < 6) sd.push('');
+          var nl = 0;
+          var g = sheetUI('<h3>⌨️ Digitar do formulário</h3><p class="small muted" style="margin-top:0">Copie as linhas do papel. Área, folha e junta são conferidas com os mapas.</p>' +
+            '<label class="f">Soldadores do dia (como no topo do papel)</label><div class="grid2">' + sd.map(function (n, i) { return '<input data-sd="' + i + '" list="jpsl" placeholder="' + (i + 1) + ' – nome" value="' + esc(n) + '" autocapitalize="characters">'; }).join('') + '</div>' +
+            '<div style="overflow:auto;margin-top:10px"><table class="tbl" style="width:100%"><tr><th>Área</th><th>FL</th><th>Junta</th><th>Sit.</th><th>Sold. nº</th><th></th></tr><tbody id="jdl"></tbody></table></div>' +
+            '<button class="btn ghost sm" id="jdmais" style="margin-top:6px">＋ Linha</button><p class="small" id="jdmsg" style="color:#d93025"></p>' +
+            '<div class="row" style="margin-top:10px"><button class="btn ghost" id="jdno">Voltar</button><button class="btn" id="jdok">Adicionar</button></div>');
+          var tb = g.querySelector('#jdl');
+          var mais = function (n) { for (var k = 0; k < n; k++) { nl++; var tr = document.createElement('tr'); tr.innerHTML = '<td><select data-c="a" style="min-width:74px"><option></option><option>1011</option><option>1015</option><option>1026</option><option>2050</option></select></td><td><input data-c="f" inputmode="numeric" style="width:54px"></td><td><input data-c="j" style="width:66px" autocapitalize="characters"></td><td><select data-c="s" style="width:56px"><option></option><option value="PONTEADA">P</option><option value="RAIZ">R</option><option value="SOLDADA">S</option></select></td><td><input data-c="n" inputmode="numeric" style="width:46px"></td><td><button class="btn sm ghost" data-rm>✕</button></td>'; tb.appendChild(tr); tr.querySelector('[data-rm]').onclick = function () { this.closest('tr').remove(); }; } };
+          mais(8);
+          // a área repete a da linha de cima para agilizar
+          tb.addEventListener('change', function (ev) { var tr = ev.target.closest('tr'); if (ev.target.dataset.c === 'a' && tr.nextElementSibling) { var nx = tr.nextElementSibling.querySelector('[data-c="a"]'); if (!nx.value) nx.value = ev.target.value; } });
+          g.querySelector('#jdmais').onclick = function () { mais(4); };
+          g.querySelector('#jdno').onclick = tela;
+          g.querySelector('#jdok').onclick = function () {
+            var nomes = [].map.call(g.querySelectorAll('[data-sd]'), function (i) { return i.value.trim().toUpperCase(); }), erros = [], novas = [];
+            [].forEach.call(tb.querySelectorAll('tr'), function (tr, k) {
+              var v = function (c) { return tr.querySelector('[data-c="' + c + '"]').value.trim().toUpperCase(); };
+              var a = v('a'), f = v('f').replace(/^FL/, ''), j = v('j'), st = v('s'), n = v('n');
+              if (!a && !f && !j) return;
+              var fl = 'FL' + ('0' + f).slice(-2), jj = /^\d[A-Z]?$/.test(j) ? '0' + j : j;
+              var iso = A.jCat.isos.filter(function (i) { return i.area === a && i.fl === fl; })[0];
+              if (!iso) return erros.push('linha ' + (k + 1) + ': área ' + a + ' ' + fl + ' não existe nos mapas');
+              var jr = iso.j.filter(function (x) { return x[0] === j || x[0] === jj; })[0];
+              if (!jr) return erros.push('linha ' + (k + 1) + ': junta ' + j + ' não existe na ' + a + ' ' + fl);
+              var sol = n && /^\d+$/.test(n) ? nomes[+n - 1] || '' : n;
+              if (n && /^\d+$/.test(n) && !sol) return erros.push('linha ' + (k + 1) + ': soldador nº ' + n + ' sem nome lá em cima');
+              novas.push({ area: a, doc: iso.doc, rev: iso.rev, fl: fl, linha: iso.linha, diam: iso.diam, junta: jr[0], sit: st, soldador: sol });
+            });
+            if (erros.length) { g.querySelector('#jdmsg').innerHTML = erros.map(esc).join('<br>'); return; }
+            novas.forEach(function (x) { if (!ls.some(function (y) { return y.area === x.area && y.fl === x.fl && y.junta === x.junta; })) ls.push(x); });
+            tela();
+          };
+        };
         b.querySelector('#jpadd').onclick = function () {
           jIsoBusca(A.jCat, function (iso) {
             if (!iso) return tela();
