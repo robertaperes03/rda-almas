@@ -26,7 +26,7 @@
     A.pass = ''; A.user = null; lsSet('rda_admin_tok', null); lsSet('rda_admin_user', null); A.tab = 'entregas';
     if ($root) render();
   }
-  var ABAS = [['entregas', '📊 Recebimento'], ['exportar', '📄 RDAs e exportação'], ['importar', '⬆️ Importar'], ['he', '⏱ Horas extras'], ['juntas', '🔥 Juntas'], ['avisos', '🔔 Avisos'], ['msg', '✉️ Mensagens'], ['folgas', '🏖 Folgas'], ['feriados', '📅 Feriados'], ['cadastro', '🗂 Cadastro base']];
+  var ABAS = [['entregas', '📊 Recebimento'], ['exportar', '📄 RDAs e exportação'], ['importar', '⬆️ Importar'], ['he', '⏱ Horas extras'], ['juntas', '🔥 Juntas'], ['punch', '📋 Punch list'], ['cabos', '🔌 Cabos'], ['avisos', '🔔 Avisos'], ['msg', '✉️ Mensagens'], ['folgas', '🏖 Folgas'], ['feriados', '📅 Feriados'], ['cadastro', '🗂 Cadastro base']];
   function podeAba(t) { var u = A.user; return !!u && (u.mestre || (u.abas || []).indexOf(t) >= 0); }
   function loadScript(src) {
     return new Promise(function (res, rej) {
@@ -98,7 +98,7 @@
       b.onclick = function () { if (b.dataset.t === 'sair') { sair(); return; } A.tab = b.dataset.t; render(); };
     });
     if (A.tab === 'ajuda') { A.tab = 'entregas'; tourAdmin(true); }
-    if (A.tab === 'whats') whats(); else if (A.tab === 'usuarios') usuarios(); else if (A.tab === 'conta') minhaConta(); else if (A.tab === 'entregas') entregas(); else if (A.tab === 'exportar') exportar(); else if (A.tab === 'feriados') feriados(); else if (A.tab === 'he') horasExtras(); else if (A.tab === 'juntas') juntas(); else if (A.tab === 'avisos') avisos(); else if (A.tab === 'msg') mensagens(); else if (A.tab === 'folgas') folgas(); else if (A.tab === 'cadastro') cadastro(); else importar();
+    if (A.tab === 'whats') whats(); else if (A.tab === 'usuarios') usuarios(); else if (A.tab === 'conta') minhaConta(); else if (A.tab === 'entregas') entregas(); else if (A.tab === 'exportar') exportar(); else if (A.tab === 'feriados') feriados(); else if (A.tab === 'he') horasExtras(); else if (A.tab === 'juntas') juntas(); else if (A.tab === 'punch') punchAdm(); else if (A.tab === 'cabos') cabosAdm(); else if (A.tab === 'avisos') avisos(); else if (A.tab === 'msg') mensagens(); else if (A.tab === 'folgas') folgas(); else if (A.tab === 'cadastro') cadastro(); else importar();
   }
 
   function login() {
@@ -962,6 +962,156 @@
         setTimeout(function () { sb.querySelector('#fn').focus(); }, 100);
       };
     });
+  }
+
+  /* ---------- 🔌 Formulário de campo: lançamento de cabos ---------- */
+  function cabosAdm() {
+    var el = document.getElementById('adm');
+    el.innerHTML = '<div class="card"><div class="card-h"><h2>🔌 Lançamento de cabos</h2></div><p class="small muted" style="margin-top:0">Formulário de campo fora do RDA: o colaborador liberado abre o app, toca em <b>FORMULÁRIOS DE CAMPO</b>, escolhe o nome e marca cada cabo da lista: lançado (data, metros reais), ligado no DE / no PARA, ou falta fornecimento. Ele mesmo baixa o PDF da lista completa.</p>' +
+      '<label class="btn" style="display:inline-block">⬆️ Importar lista de cabos (.xlsx)<input type="file" accept=".xlsx" class="hidden" id="cimp"></label><div id="cresumo" style="margin-top:10px"><p class="empty">Carregando…</p></div></div>' +
+      '<div class="card"><div class="card-h"><h2>👷 Quem preenche</h2></div><p class="small muted" style="margin-top:0">Só os nomes daqui aparecem no formulário.</p><div id="ccol"><p class="empty">Carregando…</p></div></div>' +
+      '<div class="card"><div class="card-h"><h2>📄 Relatórios</h2></div><div class="row" style="flex-wrap:wrap"><button class="btn" id="cpdfa">📄 PDF da lista completa</button><button class="btn ghost" id="cxls">📊 Excel (lista + histórico)</button></div></div>' +
+      '<div class="card"><div class="card-h"><h2>🕓 Últimos lançamentos</h2></div><div id="chist"><p class="empty">Carregando…</p></div></div>';
+    document.getElementById('cimp').onchange = function () { var f = this.files[0]; if (f) cabosImport(f); this.value = ''; };
+    api('admin_cabos', {}, 120000).then(function (D) {
+      A.cabD = D;
+      var n = { fl: 0, lan: 0, lig: 0, ff: 0 }, m = 0;
+      D.cabos.forEach(function (c) { n[window.caboSit(D.st[c.k]).k]++; var o = D.st[c.k]; if (o && o.lan && o.lan.m) m += Number(o.lan.m) || 0; });
+      document.getElementById('cresumo').innerHTML = D.cabos.length ? '<p style="margin:0"><b>' + D.cabos.length + ' cabos</b> · 🟢 ' + n.lig + ' ligados · 🟡 ' + n.lan + ' lançados · ⚪ ' + n.fl + ' falta lançar · 🔴 ' + n.ff + ' falta fornecimento' + (m ? ' · ' + Math.round(m) + ' m lançados' : '') + '</p>' : '<p class="empty">Nenhuma lista importada ainda.</p>';
+      // colaboradores
+      var cols = D.colabs.slice();
+      var desenha = function () {
+        document.getElementById('ccol').innerHTML = '<div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">' + (cols.map(function (c, i) { return '<span class="tag" style="font-size:14px;padding:6px 10px">' + esc(c) + ' <a href="#" data-crm="' + i + '" style="color:#d93025;text-decoration:none;margin-left:4px">✕</a></span>'; }).join('') || '<span class="muted small">Ninguém liberado.</span>') + '</div>' +
+          '<input id="cnome" list="cpes" placeholder="Nome do colaborador (ex.: Fábio Junior)"><datalist id="cpes">' + D.pessoas.map(function (p) { return '<option value="' + esc(p.nome) + '">' + esc(p.funcao + ' · ' + p.enc) + '</option>'; }).join('') + '</datalist>' +
+          '<div class="row" style="margin-top:8px"><button class="btn sm" id="cadd">+ Adicionar</button><button class="btn sm ok" id="csalva">💾 Salvar</button></div>';
+        [].forEach.call(document.querySelectorAll('[data-crm]'), function (a) { a.onclick = function (e) { e.preventDefault(); cols.splice(+a.dataset.crm, 1); desenha(); }; });
+        document.getElementById('cadd').onclick = function () { var v = document.getElementById('cnome').value.trim(); if (!v) return; if (cols.indexOf(v) < 0) cols.push(v); desenha(); };
+        document.getElementById('csalva').onclick = function () { busy('Salvando…'); api('admin_cabosColabs', { colabs: cols }).then(function () { done('Salvo ✓ – aparece no app na próxima atualização'); }).catch(function (e) { done('Erro: ' + e.message); }); };
+      };
+      desenha();
+      // histórico
+      var rg = D.regs.slice().reverse().slice(0, 60), AC = { LANCADO: 'Lançado', LIGADO_DE: 'Ligado DE', LIGADO_PARA: 'Ligado PARA', FALTA_FORN: 'Falta fornecimento' };
+      var ac = function (a) { return a.indexOf('DESFAZ_') === 0 ? '↩ desfez ' + (AC[a.slice(7)] || a) : AC[a] || a; };
+      document.getElementById('chist').innerHTML = rg.length ? '<div style="max-height:340px;overflow:auto"><table class="tbl" style="width:100%;font-size:13px"><tr><th>Data</th><th>Cabo</th><th>Ação</th><th>Quem</th><th>m</th><th>Obs.</th><th></th></tr>' + rg.map(function (g) {
+        return '<tr><td>' + br(g.date) + '</td><td>' + esc(g.id) + '</td><td>' + esc(ac(g.acao)) + '</td><td>' + esc(g.por) + '</td><td>' + (g.m === '' ? '' : g.m) + '</td><td>' + esc(g.obs) + '</td><td>' + (g.foto ? '<button class="btn sm ghost" data-cfo="' + esc(g.foto) + '">📷</button>' : '') + '</td></tr>';
+      }).join('') + '</table></div>' : '<p class="empty">Nenhum lançamento ainda.</p>';
+      [].forEach.call(document.querySelectorAll('[data-cfo]'), function (bt) { bt.onclick = function () { busy('Abrindo foto…'); api('admin_photo', { fileId: bt.dataset.cfo }, 120000).then(function (ph) { document.getElementById('toast').classList.add('hidden'); sheetUI('<img src="' + ph.data + '" style="width:100%;border-radius:10px"><button class="btn block ghost" style="margin-top:10px" onclick="document.getElementById(\'sheet\').classList.add(\'hidden\')">Fechar</button>'); }).catch(function (e) { done('Erro: ' + e.message); }); }; });
+      document.getElementById('cpdfa').onclick = function () {
+        if (!D.cabos.length) return done('Importe a lista de cabos primeiro');
+        busy('Montando o PDF…');
+        prepPdf().then(function (logo) { return window.newPdfDoc().then(function (doc) { window.buildCabosPdf(D, { logo: logo, emitido: br(today()), por: 'Administração' }, doc); return doc.save(today() + ' - Lista de cabos - situacao.pdf'); }); })
+          .then(function () { done('PDF pronto ✓'); }).catch(function (e) { done('Erro: ' + e.message); });
+      };
+      document.getElementById('cxls').onclick = function () {
+        if (!D.cabos.length) return done('Importe a lista de cabos primeiro');
+        busy('Montando planilha…');
+        loadScript('jszip.min.js').then(function () { return loadScript('xlsxw.js'); }).then(function () {
+          var dd = function (x) { return x && x.d ? br(x.d) : ''; };
+          var rows = [['Folha', 'Item', 'Identificação', 'Tensão', 'Nº cabos', 'Nº cond.', 'Seção (mm²)', 'Isolação', 'Total lista (m)', 'DE', 'PARA', 'Situação', 'Lançado em', 'Metros reais', 'Lançado por', 'Ligado DE em', 'Ligado PARA em', 'Falta fornecimento desde', 'Observação']];
+          D.cabos.forEach(function (c) { var o = D.st[c.k] || {}; rows.push([c.fl, c.item, c.id, c.tensao, c.ncab, c.ncond, c.secao, c.isol, c.total, c.de.replace(/\n/g, ' '), c.para.replace(/\n/g, ' '), window.caboSit(o).t, dd(o.lan), o.lan && o.lan.m !== '' ? o.lan.m : '', o.lan ? o.lan.por : '', dd(o.de), dd(o.pa), dd(o.ff), [o.lan && o.lan.obs, o.ff && o.ff.obs].filter(Boolean).join(' · ')]); });
+          var hist = [['Data', 'Cabo', 'Ação', 'Colaborador', 'Metros', 'Observação', 'Foto', 'Enviado em']];
+          D.regs.forEach(function (g) { hist.push([br(g.date), g.id, ac(g.acao), g.por, g.m, g.obs, g.foto ? 'sim' : '', g.enviado]); });
+          return window.makeXlsx([{ name: 'Lista de cabos', rows: rows }, { name: 'Histórico', rows: hist }]).then(function (blob) { download(blob, today() + ' - Lista de cabos - situacao.xlsx'); done('Planilha pronta ✓'); });
+        }).catch(function (e) { done('Erro: ' + e.message); });
+      };
+    }).catch(function (e) { document.getElementById('cresumo').innerHTML = '<p class="empty">Erro: ' + esc(e.message) + '</p>'; });
+  }
+  // lê as abas "1. FORÇA" … "7. CONTROLE ACESSO" da lista de cabos
+  function cabosImport(file) {
+    busy('Lendo a planilha…');
+    libsXlsx().then(function () { return window.readXlsx(file); }).then(function (book) {
+      var cabos = [], porFolha = [];
+      Object.keys(book).forEach(function (nome) {
+        if (!/^\d+\s*\./.test(nome.trim()) || /RESUMO/i.test(nome)) return;
+        var rows = book[nome] || [], S2 = function (v) { return String(v == null ? '' : v).trim(); };
+        var hi = -1; rows.some(function (r, i) { var t = r.map(function (v) { return norm(v); }); if (t.indexOf('ITEM') >= 0 && t.some(function (v) { return /^IDENTIF/.test(v); })) { hi = i; return true; } });
+        if (hi < 0) return;
+        var h1 = rows[hi].map(function (v) { return norm(v).replace(/\s+/g, ' '); }), h2 = (rows[hi + 1] || []).map(function (v) { return norm(v).replace(/\s+/g, ' '); });
+        var f = function (h, re) { for (var i = 0; i < h.length; i++) if (re.test(h[i] || '')) return i; return -1; };
+        var c = { item: f(h1, /^ITEM$/), id: f(h1, /^IDENTIF/), de: f(h1, /^DE$/), para: f(h1, /^PARA$/), obs: f(h1, /^OBSERV/), tensao: f(h2, /^TENSAO NOMINAL/), ncab: f(h2, /DE CABOS/), ncond: f(h2, /DE COND/), secao: f(h2, /^SECAO/), isol: f(h2, /^TIPO ISOL/), tisol: f(h2, /^TENSAO ISOL/), circ: f(h2, /^CIRC/), total: f(h2, /^TOTAL/) };
+        var g = function (r, k) { return c[k] >= 0 ? S2(r[c[k]]) : ''; }, ult = '', n = 0;
+        rows.slice(hi + 2).forEach(function (r) {
+          var it = g(r, 'item'), id = g(r, 'id');
+          if (!id) return;
+          if (/^\d+\.\s*[A-Z]/i.test(norm(it))) return; // título da seção ("2. CONTROLE")
+          if (it) ult = it; else it = ult; // cabo terra (PE) fica no mesmo item
+          cabos.push({ k: nome.trim().charAt(0) + '|' + it + '|' + id, fl: nome.trim(), item: it, id: id, tensao: g(r, 'tensao'), ncab: g(r, 'ncab'), ncond: g(r, 'ncond'), secao: g(r, 'secao'), isol: g(r, 'isol'), tisol: g(r, 'tisol'), circ: g(r, 'circ'), total: g(r, 'total'), de: g(r, 'de'), para: g(r, 'para'), obs: g(r, 'obs').slice(0, 300) });
+          n++;
+        });
+        porFolha.push(nome.trim() + ': ' + n);
+      });
+      var vis = {}; cabos = cabos.filter(function (x) { if (vis[x.k]) return false; vis[x.k] = 1; return true; });
+      if (!cabos.length) throw new Error('Não achei cabos nas abas (procurei a linha com ITEM / IDENTIFICAÇÃO)');
+      if (!confirm('Importar ' + cabos.length + ' cabos?\n\n' + porFolha.join('\n') + '\n\nA lista anterior é substituída. O que já foi lançado continua valendo (mesmo item e identificação).')) { done('Cancelado'); return; }
+      busy('Enviando ' + cabos.length + ' cabos…');
+      return api('admin_cabosImport', { cabos: cabos }, 180000).then(function (r) { done('Lista de cabos importada ✓ (' + r.n + ' cabos)'); cabosAdm(); });
+    }).catch(function (e) { done('Erro: ' + e.message); });
+  }
+
+  /* ---------- 📋 Punch list: importar, verificar as baixas e exportar o avanço diário ---------- */
+  function punchAdm() {
+    var el = document.getElementById('adm');
+    A.pDe = A.pDe || addDays(today(), -7); A.pAte = A.pAte || today();
+    el.innerHTML = '<div class="card"><div class="card-h"><h2>📋 Punch list</h2></div><p class="small muted" style="margin-top:0">Os encarregados veem no RDA (botão PUNCH LIST) os itens da disciplina deles e dão baixa com o % acumulado. A baixa só vale depois de aprovada aqui.</p>' +
+      '<label class="btn" style="display:inline-block">⬆️ Importar planilha da punch list (.xlsx)<input type="file" accept=".xlsx" class="hidden" id="pimp"></label><div id="presumo" style="margin-top:10px"><p class="empty">Carregando…</p></div></div>' +
+      '<div class="card"><div class="card-h"><h2>🕓 Baixas para verificar</h2></div><div id="pver"><p class="empty">Carregando…</p></div></div>' +
+      '<div class="card"><div class="card-h"><h2>📊 Avanço diário (para a planilha)</h2></div><p class="small muted" style="margin-top:0">Baixas aprovadas no formato da aba "Avanço Diário": Data · ID Punch · Atividade · Equipe · % acumulado · HH · Observação.</p>' +
+      '<div class="grid2"><div><label class="f">De</label><input type="date" id="pde" value="' + A.pDe + '"></div><div><label class="f">Até</label><input type="date" id="pate" value="' + A.pAte + '"></div></div><button class="btn" id="pxls" style="margin-top:10px">📊 Excel do avanço diário</button><div id="phist" style="margin-top:10px"></div></div>';
+    document.getElementById('pde').onchange = function () { A.pDe = this.value; punchAdm(); };
+    document.getElementById('pate').onchange = function () { A.pAte = this.value; punchAdm(); };
+    document.getElementById('pimp').onchange = function () { var f = this.files[0]; if (f) punchImport(f); this.value = ''; };
+    api('admin_punch', {}, 120000).then(function (D) {
+      var it = {}; D.itens.forEach(function (x) { it[x.id] = x; });
+      var cnt = { c: 0, a: 0, n: 0 }; D.itens.forEach(function (x) { if (x.pct >= 1) cnt.c++; else if (x.pct > 0) cnt.a++; else cnt.n++; });
+      var ag = D.baixas.filter(function (b) { return b.st === 'AGUARDANDO'; });
+      document.getElementById('presumo').innerHTML = D.itens.length ? '<p style="margin:0"><b>' + D.itens.length + ' itens</b> · ✓ ' + cnt.c + ' concluídos · ' + cnt.a + ' em andamento · ' + cnt.n + ' não iniciados · <b>' + ag.length + '</b> baixa(s) aguardando</p>' : '<p class="empty">Nenhuma punch list importada ainda.</p>';
+      document.getElementById('pver').innerHTML = ag.length ? '<button class="btn sm ok" id="papall" style="margin-bottom:8px">✓ Aprovar todas (' + ag.length + ')</button>' + ag.map(function (b) {
+        var x = it[b.id] || {};
+        return '<div class="rdaline" style="display:block;padding:10px 0;border-bottom:1px solid #e3e7ef"><b>' + esc(b.id) + '</b> · ' + esc(x.desc || '') + '<br><small class="muted">' + esc([x.area, x.tag, x.disc].filter(String).join(' · ')) + '</small><br>' +
+          '<span>' + esc(b.enc) + ' · ' + br(b.date) + ' · <b>' + Math.round((x.pct || 0) * 100) + '% → ' + Math.round(b.pct * 100) + '%</b>' + (b.dia != null ? ' (+' + Math.round(b.dia * 100) + '% no dia)' : '') + (b.pct >= 1 ? ' ✓ conclui' : '') + '</span><br><span style="color:#0b2a5b">' + esc(b.obs) + '</span>' +
+          '<div class="row" style="margin-top:6px;flex-wrap:wrap"><button class="btn sm ok" data-pap="' + esc(b.bid) + '">Aprovar</button><button class="btn sm danger" data-prp="' + esc(b.bid) + '">Reprovar</button>' + (b.foto ? '<button class="btn sm ghost" data-pfo="' + esc(b.foto) + '">📷 Ver foto</button>' : '') + '</div></div>';
+      }).join('') : '<p class="empty">Nenhuma baixa aguardando.</p>';
+      var dec = function (bids, st, motivo) { busy('Salvando…'); api('admin_punchDecide', { bids: bids, status: st, motivo: motivo || '' }).then(function () { done(st === 'APROVADA' ? 'Aprovado ✓' : 'Reprovado – o encarregado foi avisado'); punchAdm(); }).catch(function (e) { done('Erro: ' + e.message); }); };
+      var pa = document.getElementById('papall'); if (pa) pa.onclick = function () { if (confirm('Aprovar as ' + ag.length + ' baixas?')) dec(ag.map(function (b) { return b.bid; }), 'APROVADA'); };
+      [].forEach.call(document.querySelectorAll('[data-pap]'), function (bt) { bt.onclick = function () { dec([bt.dataset.pap], 'APROVADA'); }; });
+      [].forEach.call(document.querySelectorAll('[data-prp]'), function (bt) { bt.onclick = function () { var m = prompt('Motivo (o encarregado vai receber):'); if (m === null) return; dec([bt.dataset.prp], 'REPROVADA', m); }; });
+      [].forEach.call(document.querySelectorAll('[data-pfo]'), function (bt) { bt.onclick = function () { busy('Abrindo foto…'); api('admin_photo', { fileId: bt.dataset.pfo }, 120000).then(function (ph) { document.getElementById('toast').classList.add('hidden'); sheetUI('<img src="' + ph.data + '" style="width:100%;border-radius:10px"><button class="btn block" style="margin-top:10px" id="pfok">Fechar</button>').querySelector('#pfok').onclick = closeUI; }).catch(function (e) { done('Erro: ' + e.message); }); }; });
+      // histórico do período
+      var per = D.baixas.filter(function (b) { return b.date >= A.pDe && b.date <= A.pAte; }).sort(function (a, b) { return (b.date + b.enviado).localeCompare(a.date + a.enviado); });
+      document.getElementById('phist').innerHTML = per.length ? '<div style="max-height:300px;overflow:auto"><table class="tbl" style="width:100%;font-size:13px"><tr><th>Data</th><th>ID</th><th>%</th><th>Encarregado</th><th>Situação</th></tr>' + per.map(function (b) { return '<tr><td>' + br(b.date).slice(0, 5) + '</td><td>' + esc(b.id) + '</td><td>' + Math.round(b.pct * 100) + '%</td><td>' + esc(b.enc.split(' ')[0]) + '</td><td>' + (b.st === 'APROVADA' ? '✓ aprovada' : b.st === 'REPROVADA' ? '✗ reprovada' : '🕓 aguardando') + '</td></tr>'; }).join('') + '</table></div>' : '<p class="empty">Nenhuma baixa no período.</p>';
+      document.getElementById('pxls').onclick = function () {
+        var ap = per.filter(function (b) { return b.st === 'APROVADA'; }).sort(function (a, b) { return (a.date + a.enviado).localeCompare(b.date + b.enviado); });
+        if (!ap.length) return done('Nenhuma baixa aprovada no período');
+        busy('Montando planilha…');
+        loadScript('jszip.min.js').then(function () { return loadScript('xlsxw.js'); }).then(function () {
+          var rows = [['Data', 'ID Punch', 'Atividade (automático)', 'Equipe / quem lançou', '% acumulado', 'HH do dia', 'Observação / ocorrência']];
+          ap.forEach(function (b) { var x = it[b.id] || {}; rows.push([br(b.date), b.id, x.desc || '', b.enc, b.pct, '', b.obs + (b.foto ? ' (com foto)' : '')]); });
+          return window.makeXlsx([{ name: 'Avanço Diário', rows: rows }]).then(function (blob) { download(blob, A.pDe + ' a ' + A.pAte + ' - Punch list avanco diario.xlsx'); done('Planilha pronta ✓ (' + ap.length + ' lançamentos)'); });
+        }).catch(function (e) { done('Erro: ' + e.message); });
+      };
+    }).catch(function (e) { document.getElementById('presumo').innerHTML = '<p class="empty">Erro: ' + esc(e.message) + '</p>'; });
+  }
+  // lê a aba "Punch List" da planilha e manda os itens para o servidor
+  function punchImport(file) {
+    busy('Lendo a planilha…');
+    libsXlsx().then(function () { return window.readXlsx(file); }).then(function (book) {
+      var nome = Object.keys(book).filter(function (n) { return /punch/i.test(n); })[0] || Object.keys(book)[0], rows = book[nome] || [];
+      var hi = -1; rows.some(function (r, i) { if (String(r[0] || '').trim().toUpperCase() === 'ID') { hi = i; return true; } });
+      if (hi < 0) throw new Error('Não achei a linha de cabeçalho (coluna "ID") na aba ' + nome);
+      var H = rows[hi].map(function (h) { return norm(String(h || '').replace(/\s+/g, ' ')); });
+      var col = function (re) { for (var i = 0; i < H.length; i++) if (re.test(H[i])) return i; return -1; };
+      var c = { id: 0, desc: col(/^DESCRICAO/), area: col(/^AREA/), local: col(/^LOCAL/), tag: col(/TAG/), disc: col(/^DISCIPLINA/), tipo: col(/^TIPO/), etapas: col(/ETAPAS/), cat: col(/^CAT/), prio: col(/^PRIORI/), resp: col(/^RESPONSAVEL/), ini: col(/^INICIO/), fim: col(/^TERMINO/), pct: col(/AVANCO/), status: col(/^STATUS/), origem: col(/^ORIGEM/) };
+      var dt = function (v) { if (v === '' || v == null) return ''; var n = Number(v); if (!isNaN(n) && n > 30000) { var d = new Date(Date.UTC(1899, 11, 30) + n * 86400000); return d.toISOString().slice(0, 10); } var m = String(v).match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? m[3] + '-' + m[2] + '-' + m[1] : String(v).slice(0, 10); };
+      var g = function (r, k) { return c[k] >= 0 ? String(r[c[k]] == null ? '' : r[c[k]]).trim() : ''; };
+      var itens = rows.slice(hi + 1).filter(function (r) { return /^PL-/i.test(String(r[0] || '').trim()) && g(r, 'desc'); }).map(function (r) {
+        var p = Number(String(g(r, 'pct')).replace('%', '').replace(',', '.')) || 0; if (p > 1) p = p / 100;
+        return { id: String(r[0]).trim().toUpperCase(), desc: g(r, 'desc'), area: g(r, 'area'), local: g(r, 'local'), tag: g(r, 'tag'), disc: g(r, 'disc'), tipo: g(r, 'tipo'), etapas: g(r, 'etapas'), cat: g(r, 'cat'), prio: g(r, 'prio'), resp: g(r, 'resp'), ini: dt(c.ini >= 0 ? r[c.ini] : ''), fim: dt(c.fim >= 0 ? r[c.fim] : ''), pct: p, status: g(r, 'status'), origem: g(r, 'origem') };
+      });
+      if (!itens.length) throw new Error('Nenhum item PL- com descrição encontrado');
+      if (!confirm('Importar ' + itens.length + ' itens da aba "' + nome + '"?\n\nA lista anterior é substituída. As baixas já lançadas continuam valendo.')) { done('Cancelado'); return; }
+      busy('Enviando ' + itens.length + ' itens…');
+      return api('admin_punchImport', { itens: itens }, 180000).then(function (r) { done('Punch list importada ✓ (' + r.n + ' itens)'); punchAdm(); });
+    }).catch(function (e) { done('Erro: ' + e.message); });
   }
 
   /* ---------- 🔥 Solda de juntas: planilha, avanço e mapas marcados ---------- */
