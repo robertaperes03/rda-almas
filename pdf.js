@@ -146,7 +146,12 @@
   // RDA em papel de quem faz solda de juntas (ex.: Nilton): tabela de juntas no lugar das atividades
   function junRdaTable(p, r, ctx) {
     var AREAS = ['1011', '1015', '1026', '2050'], ws = [8, 11, 11, 11, 11, 16, 20, 10, 10, 10, 20, 56], h1 = 4.5, h2 = 4.5, RH = 6.4;
-    var alt = 6 + (r._atN || 6) * (r._atH || 11) + (r._jx || 0), n = Math.max(4, Math.floor((alt - 5 - h1 - h2 - 1) / RH));
+    // tudo numa página só: as juntas e os suportes usam o espaço que sobra até as paralisações e as assinaturas
+    var avail = BOT - p.y - (9.5 + (r._paN || 2) * 5 + 25) - 2, NS = 4, SRH = 6.4;
+    var conta = function () { return Math.floor((avail - (1.5 + 5 + 9 + NS * SRH) - 5 - h1 - h2) / RH); }, n = conta();
+    if (n < 5) { NS = 3; RH = SRH = 5.6; n = conta(); }
+    if (n < 4) { RH = SRH = 4.8; n = conta(); }
+    n = Math.max(2, Math.min(n, 14));
     ensure(p, 5 + h1 + h2 + RH * 3, r, ctx.logo, ctx.titulo);
     p.cell('SOLDA DE JUNTAS  –  uma linha por junta · X na área e na situação (P ponteada · R raiz · S soldada) · SOLDADOR = nº do ITEM na equipe', M, p.y, CW, 5, { bold: true, size: 6, align: 'left', fill: LGRAY }); p.y += 5;
     var x = M, y = p.y;
@@ -164,6 +169,22 @@
       ensure(p, RH, r, ctx.logo, ctx.titulo);
       p.cols([{ t: String(i + 1), size: 6, color: [110, 110, 110] }, '', '', '', '', '', '', '', '', '', '', ''], ws, p.y, RH, { size: 7 }); p.y += RH;
     }
+    // suportes (TAG do caderno de suportes: SE-área-número)
+    p.y += 1.5;
+    var SA = ['0000', '1011', '1015', '1026', '1061'], sw = [8, 50, 30, 20, 20, 20, 46];
+    p.cell('SOLDA DE SUPORTES  –  uma linha por suporte · X na área · Nº do suporte como no caderno (SE-área-Nº) · X na situação (P ponteado · S soldado)', M, p.y, CW, 5, { bold: true, size: 6, align: 'left', fill: LGRAY }); p.y += 5;
+    var sx = M, sy = p.y;
+    p.cell('Nº', sx, sy, sw[0], 9, { bold: true, fill: GRAY, size: 6.5 }); sx += sw[0];
+    p.cell('ÁREA (marque X)', sx, sy, sw[1], 4.5, { bold: true, fill: GRAY, size: 6 });
+    SA.forEach(function (a, i) { p.cell(a, sx + i * 10, sy + 4.5, 10, 4.5, { bold: true, fill: GRAY, size: 6.3 }); }); sx += sw[1];
+    p.cell('Nº DO SUPORTE (SE-____-Nº)', sx, sy, sw[2], 9, { bold: true, fill: GRAY, size: 5.8, wrap: true }); sx += sw[2];
+    p.cell('SITUAÇÃO (X)', sx, sy, 40, 4.5, { bold: true, fill: GRAY, size: 6 });
+    ['P', 'S'].forEach(function (a, i) { p.cell(a, sx + i * 20, sy + 4.5, 20, 4.5, { bold: true, fill: GRAY, size: 7 }); }); sx += 40;
+    p.cell('SOLDADOR (item da equipe)', sx, sy, sw[5], 9, { bold: true, fill: GRAY, size: 5.5, wrap: true }); sx += sw[5];
+    p.cell('OBSERVAÇÃO', sx, sy, sw[6], 9, { bold: true, fill: GRAY, size: 6.5 });
+    p.y += 9;
+    var cw = [8, 10, 10, 10, 10, 10, 30, 20, 20, 20, 46];
+    for (var k = 0; k < NS; k++) { ensure(p, SRH, r, ctx.logo, ctx.titulo); p.cols([{ t: String(k + 1), size: 6, color: [110, 110, 110] }, '', '', '', '', '', '', '', '', '', ''], cw, p.y, SRH, { size: 7 }); p.y += SRH; }
   }
   function muroAtivTable(p, r, ctx) {
     var widths = [12, 62, 18, 22, 20, 20, 20, 20], at = r.atividades || [], rh = 5;
@@ -279,11 +300,11 @@
     var d = p.d, ls = (r.juntas || []).filter(function (x) { return x.junta; });
     var ws = [14, 50, 13, 44, 12, 15, 18, 28], RH = 6.4;
     var top = function (cont) {
-      p.y = simpleHeader(p, 'SOLDA DE JUNTAS – TUBULAÇÃO' + (cont ? ' (continuação)' : ''), 'DATA:  ' + br(r.date), logo);
+      p.y = simpleHeader(p, 'SOLDA DE JUNTAS E SUPORTES – TUBULAÇÃO' + (cont ? ' (continuação)' : ''), 'DATA:  ' + br(r.date), logo);
       p.cols([{ t: 'SUPERVISOR', bold: true, align: 'left' }, { t: r.supervisor || '', align: 'left' }, { t: 'Nº RDA', bold: true }, r.numero || ''], [36, 92, 22, 44], p.y, 6, { size: 7.5 }); p.y += 6;
       p.cols([{ t: 'ENCARREGADO', bold: true, align: 'left' }, { t: r.enc || '', align: 'left' }], [36, 158], p.y, 6, { size: 7.5 }); p.y += 6;
       p.y += 2;
-      p.cols(['ÁREA', 'ISOMÉTRICO / REV', 'FOLHA', 'LINHA', 'Ø (pol)', 'JUNTA', 'SITUAÇÃO', 'SOLDADOR'], ws, p.y, 8, { bold: true, fill: GRAY, size: 6.3, wrap: true }); p.y += 8;
+      if (ls.length) { p.cols(['ÁREA', 'ISOMÉTRICO / REV', 'FOLHA', 'LINHA', 'Ø (pol)', 'JUNTA', 'SITUAÇÃO', 'SOLDADOR'], ws, p.y, 8, { bold: true, fill: GRAY, size: 6.3, wrap: true }); p.y += 8; }
     };
     top(false);
     var pol = 0, n = { SOLDADA: 0, RAIZ: 0, PONTEADA: 0 };
@@ -294,7 +315,21 @@
       p.cols(cells.map(function (c, i) { return { t: c, wrap: i === 1 || i === 3 || i === 7, bold: i === 5 }; }), ws, p.y, h, { size: 6.5 }); p.y += h;
       n[x.sit] = (n[x.sit] || 0) + 1; if (x.sit === 'SOLDADA') pol += Number(x.diam) || 0;
     });
-    p.cols([{ t: 'TOTAL: ' + ls.length + ' junta(s)  ·  soldadas ' + n.SOLDADA + '  ·  raiz ' + n.RAIZ + '  ·  ponteadas ' + n.PONTEADA + '  ·  polegadas soldadas (Ø × juntas): ' + nfmt(pol, 1), bold: true, align: 'left' }], [CW], p.y, RH, { size: 7.2, fill: LGRAY }); p.y += RH;
+    if (ls.length) p.cols([{ t: 'TOTAL: ' + ls.length + ' junta(s)  ·  soldadas ' + n.SOLDADA + '  ·  raiz ' + n.RAIZ + '  ·  ponteadas ' + n.PONTEADA + '  ·  polegadas soldadas (Ø × juntas): ' + nfmt(pol, 1), bold: true, align: 'left' }], [CW], p.y, RH, { size: 7.2, fill: LGRAY }); p.y += RH;
+    var su = (r.suportes || []).filter(function (x) { return x.tag; });
+    if (su.length) {
+      var sw2 = [16, 60, 22, 40, 56], ns = { SOLDADO: 0, PONTEADO: 0 };
+      if (p.y + 18 > BOT) { d.addPage(); top(true); }
+      p.y += 4;
+      p.cell('SOLDA DE SUPORTES (caderno de suportes)', M, p.y, CW, 6, { bold: true, fill: GRAY, size: 7.5 }); p.y += 6;
+      p.cols(['ÁREA', 'CADERNO / REV', 'FOLHA', 'SUPORTE', 'SITUAÇÃO / SOLDADOR'], sw2, p.y, 6, { bold: true, fill: LGRAY, size: 6.5 }); p.y += 6;
+      su.forEach(function (x) {
+        if (p.y + RH > BOT - RH) { d.addPage(); top(true); }
+        p.cols([x.area || '', (x.doc || '') + ' ' + (x.rev || ''), x.fl || '', { t: x.tag, bold: true }, (x.sit || '') + (x.soldador ? ' – ' + x.soldador : '')], sw2, p.y, RH, { size: 6.5 }); p.y += RH;
+        ns[x.sit] = (ns[x.sit] || 0) + 1;
+      });
+      p.cols([{ t: 'TOTAL: ' + su.length + ' suporte(s)  ·  soldados ' + ns.SOLDADO + '  ·  ponteados ' + ns.PONTEADO, bold: true, align: 'left' }], [CW], p.y, RH, { size: 7.2, fill: LGRAY }); p.y += RH;
+    }
   }
   /** Formulário de solda de juntas para preencher no papel – feito para ser lançado depois no app (área + folha + junta) */
   window.buildJuntasBrancoPdf = function (r, opts, doc) {
@@ -357,7 +392,7 @@
     pageFooter(doc, start, 'Solda de juntas – formulário de campo  ·  ' + (r.enc || '') + '  ·  impresso em ' + (r.impressoEm || ''));
     return doc;
   };
-  window.temJuntas = function (r) { return !!(r && (r.juntas || []).some(function (x) { return x.junta; })); };
+  window.temJuntas = function (r) { return !!(r && ((r.juntas || []).some(function (x) { return x.junta; }) || (r.suportes || []).some(function (x) { return x.tag; }))); };
   window.temArmacao = function (r) { return !!(r && r.armacao && r.armacao.length); };
   /** Relatório de armação separado (um por RDA) */
   window.buildArmacaoPdf = function (r, opts, doc) {
@@ -516,6 +551,7 @@
     teamTable(p, r, widths, minRows, rh, muro);
     rh = 4.8;
     equipTable(p, r, eqN, rh, ctx);
+    r._paN = paN;
     if (muro) muroAtivTable(p, r, ctx); else if (r.juntasRda) junRdaTable(p, r, ctx); else ativTable(p, r, ctx);
     paralTable(p, r, ctx, muro, paN);
     signBlock(p, r, opts.assinatura, ctx);
