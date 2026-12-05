@@ -1871,13 +1871,13 @@
 
 
   /* ---------- cadastro base ---------- */
-  var CADS = [['enc', '👷 Encarregados'], ['efe', '👥 Efetivo'], ['eqp', '🚜 Equipamentos'], ['area', '📍 Áreas'], ['sup', '👔 Supervisores'], ['form', '📝 Formulários de campo']];
+  var CADS = [['enc', '👷 Encarregados'], ['efe', '👥 Efetivo'], ['eqp', '🚜 Equipamentos'], ['area', '📍 Áreas'], ['semeq', '🙋 Sem equipe'], ['setor', '🏢 Setores'], ['sup', '👔 Supervisores'], ['form', '📝 Formulários de campo']];
   function cadastro() {
     var el = document.getElementById('adm');
     A.cad = A.cad || 'enc';
     el.innerHTML = '<div class="chips" style="margin:0 0 10px">' + CADS.map(function (c) { return '<button data-cad="' + c[0] + '" class="' + (A.cad === c[0] ? 'sel' : '') + '">' + c[1] + '</button>'; }).join('') + '</div><div id="cadbox"><p class="empty">Carregando…</p></div>';
     [].forEach.call(el.querySelectorAll('[data-cad]'), function (b) { b.onclick = function () { A.cad = b.dataset.cad; cadastro(); }; });
-    if (A.cad === 'area') cadAreas(); else if (A.cad === 'efe') cadEfe(); else if (A.cad === 'eqp') cadEqp(); else if (A.cad === 'sup') cadSup(); else if (A.cad === 'form') cadForm(); else cadEnc();
+    if (A.cad === 'area') cadAreas(); else if (A.cad === 'efe') cadEfe(); else if (A.cad === 'eqp') cadEqp(); else if (A.cad === 'sup') cadSup(); else if (A.cad === 'form') cadForm(); else if (A.cad === 'semeq') cadSemEq(); else if (A.cad === 'setor') cadSetor(); else cadEnc();
   }
 
   /* ----- 👔 acessos dos supervisores (página própria, com senha) ----- */
@@ -1922,14 +1922,14 @@
     if (!j) return api('admin_encList').then(function (r) { A.encCad = r; cadEnc(r); }).catch(cadErro);
     var f = A.encBusca || '';
     var ok = function (e) { return !f || U().norm(e.nome + ' ' + e.curto + ' ' + e.disciplina + ' ' + e.supervisor).indexOf(U().norm(f)) >= 0; };
-    var ativos = j.encarregados.filter(function (e) { return e.ativo && ok(e); }), inat = j.encarregados.filter(function (e) { return !e.ativo && ok(e); });
+    var ativos = j.encarregados.filter(function (e) { return e.ativo && !e.setor && ok(e); }), inat = j.encarregados.filter(function (e) { return !e.ativo && !e.setor && ok(e); });
     var linha = function (e) {
       return '<div class="rdaline" data-ed="' + esc(e.nome) + '" style="cursor:pointer"><div class="tx"><b>' + esc(e.nome) + '</b><small>' + esc(e.curto) + ' · ' + esc(e.disciplina) + (e.supervisor ? ' · sup. ' + esc(e.supervisor) : '') + ' · ' + e.equipe + ' na equipe</small></div>' +
-        (e.modelo === 'MURO' ? '<span class="tag">Muro</span>' : '') + (e.armacao ? '<span class="tag" style="background:#e0f2f1;color:#00695c">🔩 Armação</span>' : '') + (e.solda ? '<span class="tag" style="background:#fbe9e7;color:#bf360c">🔥 Solda</span>' : '') + (e.ativo ? (e.cobra ? '<span class="tag" style="background:#e6f4ea;color:#1e8e3e">Cobra RDA</span>' : e.papel ? '<span class="tag" style="background:#fff4e5;color:#a34600">📝 RDA em papel</span>' : '<span class="tag">Não cobra</span>') : '') + '<span class="muted">›</span></div>';
+        (e.modelo === 'MURO' ? '<span class="tag">Muro</span>' : '') + (e.armacao ? '<span class="tag" style="background:#e0f2f1;color:#00695c">🔩 Armação</span>' : '') + (e.solda ? '<span class="tag" style="background:#fbe9e7;color:#bf360c">🔥 Solda</span>' : '') + (e.equipeDe ? '<span class="tag" style="background:#e8eaf6;color:#283593">👥 equipe de ' + esc(e.equipeDe.split(' ')[0]) + '</span>' : '') + (e.ativo ? (e.cobra ? '<span class="tag" style="background:#e6f4ea;color:#1e8e3e">Cobra RDA</span>' : e.papel ? '<span class="tag" style="background:#fff4e5;color:#a34600">📝 RDA em papel</span>' : '<span class="tag">Não cobra</span>') : '') + '<span class="muted">›</span></div>';
     };
     var grupos = {}; ativos.forEach(function (e) { (grupos[e.disciplina] = grupos[e.disciplina] || []).push(e); });
     var h = '<div class="card"><div class="row" style="align-items:center"><input id="ebusca" placeholder="🔍 Procurar" value="' + esc(f) + '"><button class="btn" id="enovo" style="flex:0 0 auto">＋ Novo</button></div>' +
-      '<p class="small muted" style="margin-bottom:0">' + ativos.length + ' na lista do app. Toque num nome para editar, desativar ou mudar o modelo de RDA.</p></div>';
+      '<p class="small muted" style="margin-bottom:0">' + ativos.length + ' na lista do app. Toque num nome para editar, desativar ou mudar o modelo de RDA. Equipes de apoio (gerência, planejamento, suprimentos…) ficam em 🏢 Setores.</p></div>';
     Object.keys(grupos).sort().forEach(function (d) {
       h += '<div class="card"><div class="card-h"><h2>' + esc(d) + ' <span class="muted small">(' + grupos[d].length + ')</span></h2></div>' + grupos[d].sort(function (a, b) { return a.nome.localeCompare(b.nome); }).map(linha).join('') + '</div>';
     });
@@ -1951,11 +1951,12 @@
       '<label class="f">Supervisor</label><input id="cs" list="csl" value="' + esc(e.supervisor) + '" autocapitalize="characters" placeholder="Escolha ou digite"><datalist id="csl">' + j.supervisores.map(function (d) { return '<option value="' + esc(d) + '">'; }).join('') + '</datalist>' +
       '<label class="f">Modelo de RDA</label><select id="cm"><option value="PADRAO"' + (e.modelo !== 'MURO' ? ' selected' : '') + '>Padrão</option><option value="MURO"' + (e.modelo === 'MURO' ? ' selected' : '') + '>Muro (fiadas)</option></select>' +
       '<label class="f">Como faz o RDA</label><select id="cb"><option value="APP"' + (e.cobra ? ' selected' : '') + '>📱 Pelo app (cobra RDA e recebe alertas)</option><option value="PAPEL"' + (e.papel ? ' selected' : '') + '>📝 Em papel / manual (controle de entrega, sem alertas no app)</option><option value="NAO"' + (!e.cobra && !e.papel ? ' selected' : '') + '>Não faz RDA</option></select>' +
+      '<label class="f">Equipe</label><select id="ceq"><option value="">Equipe própria</option>' + j.encarregados.filter(function (x) { return x.ativo && x.nome !== e.nome && !x.equipeDe && !x.setor; }).map(function (x) { return '<option value="' + esc(x.nome) + '"' + (e.equipeDe === x.nome ? ' selected' : '') + '>Usa a equipe de ' + esc(x.curto || x.nome) + '</option>'; }).join('') + '</select><p class="small muted" style="margin:4px 0 0">Ex.: o Evandes (mestre) cobre a folga do Diogo: escolha “Usa a equipe de DIOGO”. A equipe continua uma só (a do Diogo), mas o RDA que ele fizer sai no nome dele, com numeração própria.</p>' +
       '<label class="person" style="cursor:pointer;margin-top:10px"><input type="checkbox" id="carm"' + (e.armacao ? ' checked' : '') + ' style="width:28px;height:28px;min-height:0;flex:0 0 28px"><div class="pinfo"><b>🔩 Relatório de montagem de armação</b><small>Mostra o botão MONTAGEM DE ARMAÇÃO no RDA deste encarregado</small></div></label>' +
       '<label class="person" style="cursor:pointer;margin-top:10px"><input type="checkbox" id="csol"' + (e.solda ? ' checked' : '') + ' style="width:28px;height:28px;min-height:0;flex:0 0 28px"><div class="pinfo"><b>🔥 Solda de juntas (tubulação)</b><small>Mostra o botão SOLDA DE JUNTAS no RDA deste encarregado</small></div></label>' +
       '<div class="row" style="margin-top:14px">' + (novo ? '' : '<button class="btn ' + (e.ativo ? 'danger' : 'ghost') + '" id="cat">' + (e.ativo ? 'Desativar' : 'Reativar') + '</button>') + '<button class="btn" id="cok">' + (novo ? 'Cadastrar' : 'Salvar') + '</button></div>');
     var val = function () {
-      return { nome: b.querySelector('#cn').value, curto: b.querySelector('#cc').value, disciplina: b.querySelector('#cd').value, supervisor: b.querySelector('#cs').value, modelo: b.querySelector('#cm').value, cobra: b.querySelector('#cb').value === 'APP', papel: b.querySelector('#cb').value === 'PAPEL', armacao: b.querySelector('#carm').checked, solda: b.querySelector('#csol').checked, ativo: e.ativo };
+      return { nome: b.querySelector('#cn').value, curto: b.querySelector('#cc').value, disciplina: b.querySelector('#cd').value, supervisor: b.querySelector('#cs').value, modelo: b.querySelector('#cm').value, cobra: b.querySelector('#cb').value === 'APP', papel: b.querySelector('#cb').value === 'PAPEL', armacao: b.querySelector('#carm').checked, solda: b.querySelector('#csol').checked, equipeDe: b.querySelector('#ceq').value, ativo: e.ativo };
     };
     var enviar = function (v, hist) {
       busy('Salvando…');
@@ -2010,11 +2011,12 @@
     lista.forEach(function (p) { (grupos[p.enc] = grupos[p.enc] || []).push(p); });
     var ordem = Object.keys(grupos).sort(function (a, b) { var r = function (k) { return k === 'SEM EQUIPE' ? 0 : k === 'DESLIGADO' ? 2 : 1; }; return r(a) - r(b) || a.localeCompare(b); });
     var ativos = j.pessoas.filter(function (p) { return p.enc !== 'DESLIGADO'; }).length;
-    var h = '<div class="card"><div class="row" style="align-items:center"><input id="pbusca" placeholder="🔍 Procurar nome, chapa, função ou equipe" value="' + esc(f) + '"><button class="btn" id="pnovo" style="flex:0 0 auto">＋ Nova</button></div>' +
+    var h = '<div class="card"><div class="row" style="align-items:center"><input id="pbusca" placeholder="🔍 Procurar nome, chapa, função ou equipe" value="' + esc(f) + '"><button class="btn" id="pnovo" style="flex:0 0 auto">＋ Nova</button><button class="btn ghost" id="pquadro" style="flex:0 0 auto">🖨 Quadro</button></div>' +
       '<p class="small muted" style="margin-bottom:0">' + ativos + ' pessoas no efetivo do app. Toque num nome para editar a função, o tipo de MO ou a equipe, ou para desligar. Mudanças chegam no celular na próxima sincronização.</p></div>';
     ordem.forEach(function (k) {
       var g = grupos[k].sort(function (a, b) { return a.nome.localeCompare(b.nome); });
-      h += '<details class="card"' + (f || k === 'SEM EQUIPE' ? ' open' : '') + '><summary style="cursor:pointer"><b>' + esc(k === 'DESLIGADO' ? 'Desligados (fora do app)' : k) + '</b> <span class="muted small">(' + g.length + ')</span></summary>' +
+      var st = (j.setores || []).filter(function (x) { return x.nome === k; })[0];
+      h += '<details class="card"' + (f || k === 'SEM EQUIPE' ? ' open' : '') + '><summary style="cursor:pointer"><b>' + esc(k === 'DESLIGADO' ? 'Desligados (fora do app)' : st ? '🏢 ' + st.setor + ' · ' + k : k) + '</b> <span class="muted small">(' + g.length + ')</span></summary>' +
         g.map(function (p) { return '<div class="rdaline" data-pc="' + esc(p.chapa) + '" style="cursor:pointer"><div class="tx"><b>' + esc(p.nome) + '</b><small>' + esc(p.chapa) + ' · ' + esc(p.funcao || '–') + (p.mo ? ' · ' + esc(p.mo) : '') + '</small></div><span class="muted">›</span></div>'; }).join('') + '</details>';
     });
     if (!lista.length) h += '<p class="empty">Ninguém encontrado</p>';
@@ -2022,12 +2024,14 @@
     var pb = document.getElementById('pbusca');
     pb.oninput = function () { A.efeBusca = pb.value; var pos = pb.selectionStart; cadEfeLista(); var n = document.getElementById('pbusca'); n.focus(); n.setSelectionRange(pos, pos); };
     document.getElementById('pnovo').onclick = function () { efeForm(null); };
+    document.getElementById('pquadro').onclick = quadroUI;
     [].forEach.call(el.querySelectorAll('[data-pc]'), function (r) { r.onclick = function () { efeForm(j.pessoas.filter(function (p) { return p.chapa === r.dataset.pc; })[0]); }; });
   }
   function efeForm(p) {
     var j = A.efeCad, nova = !p; p = p || { chapa: '', nome: '', funcao: '', disciplina: '', enc: 'SEM EQUIPE', mo: 'MOD' };
     var deslig = p.enc === 'DESLIGADO';
-    var encs = ['SEM EQUIPE'].concat(j.encarregados); if (!deslig && encs.indexOf(p.enc) < 0) encs.push(p.enc);
+    var encs = ['SEM EQUIPE'].concat(j.encarregados, (j.setores || []).map(function (s) { return s.nome; })); if (!deslig && encs.indexOf(p.enc) < 0) encs.push(p.enc);
+    var rot = function (e) { var s = (j.setores || []).filter(function (x) { return x.nome === e; })[0]; return s ? '🏢 Setor ' + s.setor + ' (' + e + ')' : e; };
     var b = sheetUI('<h3>' + (nova ? 'Nova pessoa no efetivo' : 'Editar pessoa') + '</h3>' +
       '<label class="f" style="margin-top:0">Chapa</label><input id="pc" value="' + esc(p.chapa) + '" inputmode="numeric"' + (nova ? '' : ' disabled') + '>' +
       '<label class="f">Nome</label><input id="pn" value="' + esc(p.nome) + '" autocapitalize="characters">' +
@@ -2035,7 +2039,7 @@
       '<label class="f">Tipo de MO</label><select id="pm"><option' + (p.mo === 'MOD' ? ' selected' : '') + '>MOD</option><option' + (p.mo === 'MOI' ? ' selected' : '') + '>MOI</option></select>' +
       '<label class="f">Disciplina</label><input id="pd" list="pdl" value="' + esc(p.disciplina) + '" autocapitalize="characters"><datalist id="pdl">' + (j.disciplinas || []).map(function (d) { return '<option value="' + esc(d) + '">'; }).join('') + '</datalist>' +
       (deslig ? '<div class="alert" style="margin-top:10px">Esta pessoa está <b>desligada</b> e não aparece no app. Use <b>Reativar</b> para voltar (entra em Sem equipe).</div>' :
-        '<label class="f">Equipe (encarregado)</label><select id="pe">' + encs.map(function (e) { return '<option' + (e === p.enc ? ' selected' : '') + '>' + esc(e) + '</option>'; }).join('') + '</select>') +
+        '<label class="f">Equipe (encarregado ou setor)</label><select id="pe">' + encs.map(function (e) { return '<option value="' + esc(e) + '"' + (e === p.enc ? ' selected' : '') + '>' + esc(rot(e)) + '</option>'; }).join('') + '</select>') +
       '<div class="row" style="margin-top:14px;flex-wrap:wrap">' + (nova ? '' : (deslig ? '<button class="btn ghost" id="preat">Reativar</button>' : '<button class="btn danger" id="pdes">Desligar</button>')) + '<button class="btn" id="pok">' + (nova ? 'Cadastrar' : 'Salvar') + '</button></div>');
     var go = function (acao) {
       busy('Salvando…');
@@ -2047,6 +2051,170 @@
     b.querySelector('#pok').onclick = function () { go('salvar'); };
     var d = b.querySelector('#pdes'); if (d) d.onclick = function () { if (confirm('Desligar ' + p.nome + '?\n\nSai da equipe, do RDA e da hora extra. O histórico fica guardado.')) go('desligar'); };
     var r = b.querySelector('#preat'); if (r) r.onclick = function () { go('reativar'); };
+  }
+
+  /* ----- 🙋 sem equipe: organizar várias pessoas de uma vez ----- */
+  function nf(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().trim(); }
+  function discDe(p, j) { var m = p.disciplina && p.disciplina !== 'SEM EQUIPE' ? p.disciplina : ''; return { marcada: m, sugerida: (j.sugestao || {})[nf(p.funcao)] || '' }; }
+  function destinoOpts(j) {
+    var info = j.encInfo || [];
+    return '<option value="">Escolha a equipe…</option><optgroup label="Encarregados de campo">' + info.filter(function (e) { return !e.setor && !e.equipeDe; }).sort(function (a, b) { return (a.disciplina + a.curto).localeCompare(b.disciplina + b.curto); }).map(function (e) { return '<option value="' + esc(e.nome) + '">' + esc(e.disciplina + ' · ' + (e.curto || e.nome)) + '</option>'; }).join('') + '</optgroup>' +
+      '<optgroup label="Setores de apoio">' + (j.setores || []).map(function (s) { return '<option value="' + esc(s.nome) + '">🏢 ' + esc(s.setor) + '</option>'; }).join('') + '</optgroup>';
+  }
+  function cadSemEq(j) {
+    var box = document.getElementById('cadbox');
+    if (!j) return api('admin_efeList').then(function (r) { A.efeCad = r; A.semSel = {}; cadSemEq(r); }).catch(cadErro);
+    A.semSel = A.semSel || {};
+    var f = nf(A.semBusca || ''), sete = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+    var todos = j.pessoas.filter(function (p) { return p.enc === 'SEM EQUIPE'; });
+    var lista = todos.filter(function (p) { return !f || nf(p.nome + ' ' + p.chapa + ' ' + p.funcao + ' ' + p.disciplina).indexOf(f) >= 0; });
+    var grupos = {};
+    lista.forEach(function (p) { var dd = discDe(p, j); (grupos[dd.marcada || dd.sugerida || '~SEM SUGESTÃO'] = grupos[dd.marcada || dd.sugerida || '~SEM SUGESTÃO'] || []).push(p); });
+    var nsel = Object.keys(A.semSel).filter(function (c) { return A.semSel[c]; }).length, novos = todos.filter(function (p) { return p.em >= sete; }).length;
+    var h = '<div class="card"><p style="margin-top:0">' + todos.length + ' pessoa(s) sem equipe' + (novos ? ' · <b>🆕 ' + novos + ' chegaram nos últimos 7 dias</b>' : '') + '. Marque as pessoas e escolha a equipe (ou só a disciplina) lá embaixo. A sugestão vem da função: é a disciplina de quem tem a mesma função.</p>' +
+      '<input id="sbusca" placeholder="🔍 Procurar nome, chapa ou função" value="' + esc(A.semBusca || '') + '"></div>';
+    Object.keys(grupos).sort().forEach(function (k) {
+      var g = grupos[k].sort(function (a, b) { return a.nome.localeCompare(b.nome); }), todosSel = g.every(function (p) { return A.semSel[p.chapa]; });
+      h += '<div class="card"><div class="card-h"><h2>' + esc(k === '~SEM SUGESTÃO' ? 'Sem sugestão' : k) + ' <span class="muted small">(' + g.length + ')</span></h2><button class="btn sm ghost" data-sg="' + esc(k) + '">' + (todosSel ? 'Desmarcar' : 'Marcar todos') + '</button></div>' +
+        g.map(function (p) {
+          var dd = discDe(p, j);
+          return '<label class="person" style="cursor:pointer"><input type="checkbox" data-sc="' + esc(p.chapa) + '"' + (A.semSel[p.chapa] ? ' checked' : '') + ' style="width:26px;height:26px;min-height:0;flex:0 0 26px"><div class="pinfo"><b>' + esc(p.nome) + (p.em >= sete ? ' <span class="tag" style="background:#fff4e5;color:#a34600">🆕 novo</span>' : '') + '</b><small>' + esc(p.chapa) + ' · ' + esc(p.funcao || '–') + (p.mo ? ' · ' + esc(p.mo) : '') + (dd.marcada ? ' · 🏷 ' + esc(dd.marcada) : dd.sugerida ? ' · 💡 ' + esc(dd.sugerida) : '') + '</small></div></label>';
+        }).join('') + '</div>';
+    });
+    if (!lista.length) h += '<p class="empty">' + (todos.length ? 'Ninguém encontrado' : 'Ninguém sem equipe 🎉') + '</p>';
+    h += '<div style="height:150px"></div><div class="card" style="position:sticky;bottom:8px;box-shadow:0 4px 18px rgba(0,0,0,.18);z-index:5"><b>' + nsel + ' selecionada(s)</b>' +
+      '<div class="row" style="margin-top:6px"><select id="sdest">' + destinoOpts(j) + '</select><button class="btn" id="smov" style="flex:0 0 auto"' + (nsel ? '' : ' disabled') + '>Mover</button></div>' +
+      '<div class="row" style="margin-top:6px"><input id="sdisc" list="sdl" placeholder="ou só marcar a disciplina" autocapitalize="characters"><datalist id="sdl">' + (j.disciplinas || []).map(function (d) { return '<option value="' + esc(d) + '">'; }).join('') + '</datalist><button class="btn ghost" id="smar" style="flex:0 0 auto"' + (nsel ? '' : ' disabled') + '>Marcar</button></div></div>';
+    box.innerHTML = h;
+    var sb = document.getElementById('sbusca');
+    sb.oninput = function () { A.semBusca = sb.value; var pos = sb.selectionStart; cadSemEq(j); var n = document.getElementById('sbusca'); n.focus(); n.setSelectionRange(pos, pos); };
+    var redesenha = function () { var y = window.scrollY; cadSemEq(j); window.scrollTo(0, y); };
+    [].forEach.call(box.querySelectorAll('[data-sc]'), function (c) { c.onchange = function () { A.semSel[c.dataset.sc] = c.checked; redesenha(); }; });
+    [].forEach.call(box.querySelectorAll('[data-sg]'), function (b) { b.onclick = function () { var g = grupos[b.dataset.sg], v = !g.every(function (p) { return A.semSel[p.chapa]; }); g.forEach(function (p) { A.semSel[p.chapa] = v; }); redesenha(); }; });
+    var sel = function () { return Object.keys(A.semSel).filter(function (c) { return A.semSel[c]; }); };
+    var mover = function (par, msg) {
+      busy('Salvando…');
+      api('admin_efeMover', Object.assign({ chapas: sel() }, par), 60000).then(function (r) { A.efeCad = r; A.semSel = {}; done(msg.replace('N', r.movidas) + ' ✓'); cadSemEq(r); }).catch(function (e) { done('Erro: ' + e.message); });
+    };
+    document.getElementById('smov').onclick = function () { var d = document.getElementById('sdest').value; if (!d) return done('Escolha a equipe'); if (confirm('Colocar ' + sel().length + ' pessoa(s) na equipe ' + d + '?')) mover({ enc: d }, 'N pessoa(s) movida(s)'); };
+    document.getElementById('smar').onclick = function () { var d = document.getElementById('sdisc').value.trim(); if (!d) return done('Escolha a disciplina'); mover({ disciplina: d }, 'Disciplina marcada em N pessoa(s)'); };
+  }
+
+  /* ----- 🏢 setores de apoio (não são equipes de campo: só cadastro) ----- */
+  function cadSetor() {
+    var box = document.getElementById('cadbox');
+    Promise.all([api('admin_encList'), api('admin_efeList')]).then(function (x) {
+      A.encCad = x[0]; A.efeCad = x[1];
+      var j = x[0], ef = x[1], setores = j.encarregados.filter(function (e) { return e.setor; });
+      var h = '<div class="card"><p style="margin-top:0">Setores de apoio (gerência, planejamento, suprimentos, ADM, SSMA…) ficam fora do app, do supervisor e da cobrança de RDA. Aqui você só organiza quem está em cada setor.</p>' +
+        '<div class="row" style="flex-wrap:wrap"><button class="btn" id="stnovo">＋ Novo setor</button><button class="btn ghost" id="stconv">↪ Transformar encarregado em setor</button></div>' +
+        '<button class="btn ghost block" id="stpdf" style="margin-top:8px">🖨 Quadro de equipes (PDF)</button></div>';
+      setores.filter(function (e) { return e.ativo; }).sort(function (a, b) { return a.disciplina.localeCompare(b.disciplina); }).forEach(function (e) {
+        var ps = ef.pessoas.filter(function (p) { return p.enc === e.nome; }).sort(function (a, b) { return a.nome.localeCompare(b.nome); });
+        h += '<details class="card"><summary style="cursor:pointer"><b>🏢 ' + esc(e.disciplina) + '</b> <span class="muted small">· resp. ' + esc(e.nome) + ' · ' + ps.length + ' pessoa(s)</span></summary>' +
+          ps.map(function (p) { return '<div class="rdaline"><div class="tx"><b>' + esc(p.nome) + '</b><small>' + esc(p.chapa) + ' · ' + esc(p.funcao || '–') + '</small></div></div>'; }).join('') +
+          '<div class="row" style="margin-top:8px"><button class="btn sm" data-stadd="' + esc(e.nome) + '">＋ Pessoas</button><button class="btn sm ghost" data-sted="' + esc(e.nome) + '">Editar setor</button></div></details>';
+      });
+      var inat = setores.filter(function (e) { return !e.ativo; });
+      if (inat.length) h += '<div class="card"><div class="card-h"><h2>Setores inativos</h2></div>' + inat.map(function (e) { return '<div class="rdaline" data-sted="' + esc(e.nome) + '" style="cursor:pointer"><div class="tx"><b>' + esc(e.disciplina) + '</b><small>' + esc(e.nome) + '</small></div><span class="muted">›</span></div>'; }).join('') + '</div>';
+      if (!setores.length) h += '<p class="empty">Nenhum setor ainda. Use “Transformar encarregado em setor” para os que já existem (Daniel, Rafael, Luciane…).</p>';
+      box.innerHTML = h;
+      document.getElementById('stnovo').onclick = function () { setorForm(null, j); };
+      document.getElementById('stpdf').onclick = function () { quadroUI(); };
+      document.getElementById('stconv').onclick = function () {
+        var l = j.encarregados.filter(function (e) { return e.ativo && !e.setor; }).sort(function (a, b) { return (a.disciplina + a.nome).localeCompare(b.disciplina + b.nome); });
+        var b = sheetUI('<h3>Transformar em setor</h3><p class="small muted" style="margin-top:0">Ele sai da lista do app, da página do supervisor e da cobrança de RDA. A equipe dele vira o setor. Dá para desfazer depois.</p><div class="namelist">' + l.map(function (e) { return '<button data-cv="' + esc(e.nome) + '"><span><b>' + esc(e.disciplina) + ' · ' + esc(e.curto || e.nome) + '</b><small>' + esc(e.nome) + (e.cobra ? ' · cobra RDA' : '') + ' · ' + e.equipe + ' pessoa(s)</small></span></button>'; }).join('') + '</div><button class="btn block ghost" id="cvx" style="margin-top:8px">Cancelar</button>');
+        b.querySelector('#cvx').onclick = closeUI;
+        [].forEach.call(b.querySelectorAll('[data-cv]'), function (q) {
+          q.onclick = function () {
+            var e = l.filter(function (x) { return x.nome === q.dataset.cv; })[0];
+            if (!confirm('Transformar ' + e.nome + ' (' + e.disciplina + ') em setor de apoio?')) return;
+            setorSalva(e, { setor: true }, 'Agora é setor ✓');
+          };
+        });
+      };
+      [].forEach.call(box.querySelectorAll('[data-sted]'), function (b) { b.onclick = function (ev) { ev.preventDefault(); setorForm(j.encarregados.filter(function (e) { return e.nome === b.dataset.sted; })[0], j); }; });
+      [].forEach.call(box.querySelectorAll('[data-stadd]'), function (b) { b.onclick = function () { setorPessoas(b.dataset.stadd, ef); }; });
+    }).catch(cadErro);
+  }
+  function setorSalva(e, mud, msg, novo) {
+    var v = { nome: e.nome, curto: e.curto, disciplina: e.disciplina, supervisor: e.supervisor || '', modelo: e.modelo || 'PADRAO', cobra: false, papel: false, armacao: !!e.armacao, solda: !!e.solda, equipeDe: '', ativo: e.ativo !== false, setor: true };
+    Object.assign(v, mud);
+    busy('Salvando…');
+    api('admin_encSave', { orig: novo ? '' : e.nome, e: v, historico: false }, 120000).then(function () { closeUI(); done(msg); cadSetor(); }).catch(function (x) { done('Erro: ' + x.message); });
+  }
+  function setorForm(e, j) {
+    var novo = !e; e = e || { nome: '', curto: '', disciplina: '', ativo: true };
+    var b = sheetUI('<h3>' + (novo ? 'Novo setor' : 'Setor ' + esc(e.disciplina)) + '</h3>' +
+      '<label class="f" style="margin-top:0">Nome do setor</label><input id="sn" value="' + esc(e.disciplina) + '" autocapitalize="characters" placeholder="Ex.: PLANEJAMENTO" list="snl"><datalist id="snl">' + j.disciplinas.map(function (d) { return '<option value="' + esc(d) + '">'; }).join('') + '</datalist>' +
+      '<label class="f">Responsável</label>' + (novo ? '<input id="sr" autocapitalize="characters" placeholder="Nome de quem responde pelo setor">' : '<p style="margin:4px 0"><b>' + esc(e.nome) + '</b></p>') +
+      '<div class="row" style="margin-top:14px;flex-wrap:wrap">' + (novo ? '' : '<button class="btn ghost" id="svolta">↩ Voltar a ser encarregado de campo</button><button class="btn ' + (e.ativo ? 'danger' : 'ghost') + '" id="sat">' + (e.ativo ? 'Desativar' : 'Reativar') + '</button>') + '<button class="btn" id="sok">' + (novo ? 'Criar' : 'Salvar') + '</button></div>');
+    b.querySelector('#sok').onclick = function () {
+      var sn = b.querySelector('#sn').value.trim(); if (!sn) return done('Informe o nome do setor');
+      if (novo) { var r = b.querySelector('#sr').value.trim() || sn; setorSalva({ nome: r, curto: r.split(' ')[0], disciplina: sn }, {}, 'Setor criado ✓', true); }
+      else setorSalva(e, { disciplina: sn }, 'Salvo ✓');
+    };
+    var vb = b.querySelector('#svolta'); if (vb) vb.onclick = function () { if (confirm(e.nome + ' volta para a lista de encarregados de campo (app e supervisor). Confira depois a cobrança de RDA no cadastro dele.')) setorSalva(e, { setor: false }, 'Voltou para encarregados ✓'); };
+    var at = b.querySelector('#sat'); if (at) at.onclick = function () { if (!e.ativo || confirm('Desativar o setor ' + e.disciplina + '? As pessoas continuam vinculadas até você movê-las.')) setorSalva(e, { ativo: !e.ativo }, e.ativo ? 'Desativado ✓' : 'Reativado ✓'); };
+  }
+  function setorPessoas(nome, ef) {
+    var sel = {}, q = '';
+    var desenha = function () {
+      var l = ef.pessoas.filter(function (p) { return p.enc !== nome && p.enc !== 'DESLIGADO' && (!q || nf(p.nome + ' ' + p.chapa + ' ' + p.funcao + ' ' + p.enc).indexOf(nf(q)) >= 0); }).sort(function (a, b) { return (a.enc === 'SEM EQUIPE' ? 0 : 1) - (b.enc === 'SEM EQUIPE' ? 0 : 1) || a.nome.localeCompare(b.nome); }).slice(0, 80);
+      var b = sheetUI('<h3>Colocar no setor</h3><input id="spq" placeholder="🔍 Procurar" value="' + esc(q) + '"><div style="max-height:52vh;overflow:auto;margin-top:8px">' + l.map(function (p) { return '<label class="person" style="cursor:pointer"><input type="checkbox" data-spc="' + esc(p.chapa) + '"' + (sel[p.chapa] ? ' checked' : '') + ' style="width:24px;height:24px;min-height:0;flex:0 0 24px"><div class="pinfo"><b>' + esc(p.nome) + '</b><small>' + esc(p.funcao || '–') + ' · hoje: ' + esc(p.enc) + '</small></div></label>'; }).join('') + '</div><div class="row" style="margin-top:8px"><button class="btn ghost" id="spx">Cancelar</button><button class="btn" id="spok">Colocar ' + Object.keys(sel).filter(function (c) { return sel[c]; }).length + '</button></div>');
+      var i = b.querySelector('#spq'); i.oninput = function () { q = i.value; desenha(); var n = document.getElementById('spq'); n.focus(); n.setSelectionRange(q.length, q.length); };
+      [].forEach.call(b.querySelectorAll('[data-spc]'), function (c) { c.onchange = function () { sel[c.dataset.spc] = c.checked; desenha(); }; });
+      b.querySelector('#spx').onclick = closeUI;
+      b.querySelector('#spok').onclick = function () {
+        var ch = Object.keys(sel).filter(function (c) { return sel[c]; }); if (!ch.length) return done('Marque as pessoas');
+        busy('Salvando…'); api('admin_efeMover', { chapas: ch, enc: nome }, 60000).then(function () { closeUI(); done(ch.length + ' pessoa(s) no setor ✓'); cadSetor(); }).catch(function (e) { done('Erro: ' + e.message); });
+      };
+    };
+    desenha();
+  }
+
+  /* ----- 🖨 quadro de equipes em PDF (A4 deitado) ----- */
+  function quadroUI() {
+    var b = sheetUI('<h3>🖨 Quadro de equipes</h3><p class="small muted" style="margin-top:0">A4 deitado, uma folha por grupo, equipes em duas colunas. O encarregado vem destacado no topo de cada equipe.</p>' +
+      '<label class="f">Separar as folhas por</label><select id="qmod"><option value="disc">Disciplina (recomendado)</option><option value="sup">Supervisor</option></select>' +
+      '<label class="person" style="cursor:pointer;margin-top:10px"><input type="checkbox" id="qset" checked style="width:24px;height:24px;min-height:0;flex:0 0 24px"><div class="pinfo"><b>Incluir setores de apoio</b><small>Uma folha com os setores</small></div></label>' +
+      '<label class="person" style="cursor:pointer"><input type="checkbox" id="qsem" checked style="width:24px;height:24px;min-height:0;flex:0 0 24px"><div class="pinfo"><b>Incluir quem está sem equipe</b></div></label>' +
+      '<div class="row" style="margin-top:12px"><button class="btn ghost" id="qx">Cancelar</button><button class="btn" id="qok">Gerar PDF</button></div>');
+    b.querySelector('#qx').onclick = closeUI;
+    b.querySelector('#qok').onclick = function () { var o = { modo: b.querySelector('#qmod').value, setores: b.querySelector('#qset').checked, sem: b.querySelector('#qsem').checked }; closeUI(); quadroPdf(o); };
+  }
+  function quadroDados(ef, o) {
+    var info = ef.encInfo || [], porEnc = {};
+    ef.pessoas.forEach(function (p) { if (p.enc !== 'DESLIGADO') (porEnc[p.enc] = porEnc[p.enc] || []).push(p); });
+    var ordena = function (enc, l) {
+      var lid = function (p) { return nf(p.nome).indexOf(nf(enc)) === 0 || nf(enc).indexOf(nf(p.nome)) === 0 || /^(ENCARREGADO|MESTRE)/.test(nf(p.funcao)) ? 1 : 0; };
+      return l.map(function (p) { return { chapa: p.chapa, nome: p.nome, funcao: p.funcao, lider: lid(p), mo: p.mo }; }).sort(function (a, b) { return b.lider - a.lider || a.funcao.localeCompare(b.funcao) || a.nome.localeCompare(b.nome); });
+    };
+    var eqDe = function (e, extra) {
+      var ps = ordena(e.nome, porEnc[e.nome] || []), cob = info.filter(function (x) { return x.equipeDe === e.nome; }).map(function (x) { return x.curto || x.nome; });
+      return Object.assign({ sup: e.supervisor || '', enc: e.nome, obs: cob.length ? 'RDA também por ' + cob.join(', ') : '', pessoas: ps, mod: ps.filter(function (p) { return p.mo === 'MOD'; }).length, moi: ps.filter(function (p) { return p.mo === 'MOI'; }).length }, extra || {});
+    };
+    var campo = info.filter(function (e) { return !e.setor && !e.equipeDe; }), gr = {}, conhecidos = {};
+    info.forEach(function (e) { conhecidos[e.nome] = 1; });
+    campo.forEach(function (e) { var k = o.modo === 'sup' ? (e.supervisor || 'SEM SUPERVISOR') : (e.disciplina || 'SEM DISCIPLINA'); (gr[k] = gr[k] || []).push(e); });
+    var grupos = Object.keys(gr).sort().map(function (k) {
+      var eqs = gr[k].sort(function (a, b) { return (o.modo === 'sup' ? a.disciplina + a.curto : a.curto || a.nome).localeCompare(o.modo === 'sup' ? b.disciplina + b.curto : b.curto || b.nome); }).map(function (e) { return eqDe(e); });
+      var tot = eqs.reduce(function (t, q) { return t + q.pessoas.length; }, 0), outros = {};
+      gr[k].forEach(function (e) { outros[o.modo === 'sup' ? e.disciplina : e.supervisor || '–'] = 1; });
+      return { titulo: (o.modo === 'sup' ? 'SUPERVISOR: ' : '') + k, sub: (o.modo === 'sup' ? 'Disciplinas: ' : 'Supervisor(es): ') + Object.keys(outros).sort().join(', ') + '   ·   ' + eqs.length + ' equipe(s)   ·   ' + tot + ' pessoa(s)', equipes: eqs };
+    });
+    var orf = Object.keys(porEnc).filter(function (k) { return k !== 'SEM EQUIPE' && !conhecidos[k]; });
+    if (orf.length) grupos.push({ titulo: 'OUTRAS EQUIPES (encarregado inativo ou fora do cadastro)', equipes: orf.sort().map(function (k) { return { sup: '', enc: k, pessoas: ordena(k, porEnc[k]) }; }) });
+    if (o.setores) { var st = info.filter(function (e) { return e.setor; }).sort(function (a, b) { return a.disciplina.localeCompare(b.disciplina); }); if (st.length) grupos.push({ titulo: 'SETORES DE APOIO', sub: st.length + ' setor(es)', equipes: st.map(function (e) { return eqDe(e, { rotSup: 'RESPONSÁVEL', sup: e.nome, rotulo: 'SETOR', enc: e.disciplina }); }) }); }
+    if (o.sem && (porEnc['SEM EQUIPE'] || []).length) { var se = porEnc['SEM EQUIPE']; grupos.push({ titulo: 'SEM EQUIPE', sub: se.length + ' pessoa(s) aguardando equipe', equipes: [{ sup: '–', enc: 'SEM EQUIPE', pessoas: ordena('~', se).map(function (p) { p.lider = 0; return p; }) }] }); }
+    return { titulo: 'QUADRO DE EQUIPES POR ' + (o.modo === 'sup' ? 'SUPERVISOR' : 'DISCIPLINA'), grupos: grupos };
+  }
+  function quadroPdf(o) {
+    busy('Montando o quadro…');
+    Promise.all([api('admin_efeList'), prepPdf()]).then(function (x) {
+      var D = quadroDados(x[0], o), agora = new Date();
+      return window.newPdfDoc().then(function (doc) { window.buildQuadroEquipesPdf(D, { logo: x[1], emitido: br(today()) + ' ' + agora.toTimeString().slice(0, 5) }, doc); return doc.save(today() + ' - Quadro de equipes por ' + (o.modo === 'sup' ? 'supervisor' : 'disciplina') + '.pdf'); });
+    }).then(function () { done('PDF pronto ✓'); }).catch(function (e) { done('Erro: ' + e.message); });
   }
 
   /* ----- equipamentos ----- */
