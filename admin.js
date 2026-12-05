@@ -968,16 +968,24 @@
   function cabosAdm() {
     var el = document.getElementById('adm');
     el.innerHTML = '<div class="card"><div class="card-h"><h2>🔌 Lançamento de cabos</h2></div><p class="small muted" style="margin-top:0">Formulário de campo fora do RDA: o colaborador liberado abre o app, toca em <b>FORMULÁRIOS DE CAMPO</b>, escolhe o nome e marca cada cabo da lista: lançado (data, metros reais), ligado no DE / no PARA, ou falta fornecimento. Ele mesmo baixa o PDF da lista completa.</p>' +
-      '<label class="btn" style="display:inline-block">⬆️ Importar lista(s) de cabos (.xlsx)<input type="file" accept=".xlsx" multiple class="hidden" id="cimp"></label><p class="small muted" style="margin:6px 0 0">Pode escolher mais de uma lista ao mesmo tempo (ex.: LB-3000-FDS-E-0001 e 0002). Só as listas escolhidas são trocadas; as outras continuam no formulário.</p><div id="cresumo" style="margin-top:10px"><p class="empty">Carregando…</p></div></div>' +
+      '<label class="btn" style="display:inline-block">⬆️ Importar lista(s) de cabos (.xlsx)<input type="file" accept=".xlsx" multiple class="hidden" id="cimp"></label> <button class="btn orange" id="cnovoa">＋ Cadastrar cabo</button><p class="small muted" style="margin:6px 0 0">Pode escolher mais de uma lista ao mesmo tempo (ex.: LB-3000-FDS-E-0001 e 0002). Só as listas escolhidas são trocadas; as outras continuam no formulário.</p><div id="cresumo" style="margin-top:10px"><p class="empty">Carregando…</p></div></div>' +
       '<div class="card"><div class="card-h"><h2>👷 Quem preenche</h2></div><p class="small muted" style="margin-top:0">Só os nomes daqui aparecem no formulário.</p><div id="ccol"><p class="empty">Carregando…</p></div></div>' +
       '<div class="card"><div class="card-h"><h2>📄 Relatórios</h2></div><div class="row" style="flex-wrap:wrap"><button class="btn" id="cpdfa">📄 PDF da lista completa</button><button class="btn ghost" id="cxls">📊 Excel (lista + histórico)</button></div></div>' +
       '<div class="card"><div class="card-h"><h2>🕓 Últimos lançamentos</h2></div><div id="chist"><p class="empty">Carregando…</p></div></div>';
+    document.getElementById('cnovoa').onclick = function () {
+      window.caboNovoForm(function (v) { return api('admin_caboNovo', v, 60000).then(function () { done('Cabo ' + v.id + ' cadastrado ✓'); cabosAdm(); }); }, sheetUI, closeUI, function (t) { done(t); });
+    };
     document.getElementById('cimp').onchange = function () { var f = [].slice.call(this.files); if (f.length) cabosImport(f); this.value = ''; };
     api('admin_cabos', {}, 120000).then(function (D) {
       A.cabD = D;
       var n = { fl: 0, lan: 0, lig: 0, ff: 0 }, m = 0;
       D.cabos.forEach(function (c) { n[window.caboSit(D.st[c.k]).k]++; var o = D.st[c.k]; if (o && o.lan && o.lan.m) m += Number(o.lan.m) || 0; });
       document.getElementById('cresumo').innerHTML = D.cabos.length ? '<p style="margin:0"><b>' + D.cabos.length + ' cabos</b> · 🟢 ' + n.lig + ' ligados · 🟡 ' + n.lan + ' lançados · ⚪ ' + n.fl + ' falta lançar · 🔴 ' + n.ff + ' falta fornecimento' + (m ? ' · ' + Math.round(m) + ' m lançados' : '') + '</p>' : '<p class="empty">Nenhuma lista importada ainda.</p>';
+      var man = D.cabos.filter(function (c) { return c.k.indexOf('N|') === 0; });
+      if (man.length) {
+        document.getElementById('cresumo').insertAdjacentHTML('beforeend', '<details style="margin-top:8px"><summary class="link">Cabos cadastrados à mão (' + man.length + ')</summary>' + man.map(function (c) { return '<div class="rdaline"><div class="tx"><b>' + esc(c.id) + '</b><small>' + esc([c.total ? c.total + ' m' : '', c.secao ? c.secao + ' mm²' : '', c.de && c.para ? c.de + ' → ' + c.para : '', c.obs].filter(String).join(' · ')) + '</small></div><button class="btn sm danger" data-cdel="' + esc(c.k) + '">Apagar</button></div>'; }).join('') + '</details>');
+        [].forEach.call(document.querySelectorAll('[data-cdel]'), function (bt) { bt.onclick = function () { if (!confirm('Apagar o cabo ' + bt.dataset.cdel.slice(2) + '? Os lançamentos dele ficam no histórico.')) return; busy('Apagando…'); api('admin_caboDel', { k: bt.dataset.cdel }).then(function () { done('Apagado'); cabosAdm(); }).catch(function (e) { done('Erro: ' + e.message); }); }; });
+      }
       // colaboradores
       var cols = D.colabs.slice();
       var desenha = function () {
@@ -1019,7 +1027,7 @@
   // lê as abas "1. FORÇA" … "7. CONTROLE ACESSO" de uma ou mais listas de cabos (LB-3000-FDS-E-0001, -0002…)
   // cada lista tem a sua chave: a LB-3000-0001 continua sem prefixo (lançamentos antigos), a 0002 usa "B2|", outras "B<área>-<nº>|"
   function caboDocPref(doc) { return doc === '3000-0001' ? '' : doc === '3000-0002' ? 'B2|' : 'B' + doc + '|'; }
-  function caboDocDaChave(k) { var m = String(k).match(/^B(\d{4}-\d{4})\|/); if (m) return m[1]; return /^B2\|/.test(k) ? '3000-0002' : '3000-0001'; }
+  function caboDocDaChave(k) { if (/^[DN]\|/.test(k)) return k.charAt(0); var m = String(k).match(/^B(\d{4}-\d{4})\|/); if (m) return m[1]; return /^B2\|/.test(k) ? '3000-0002' : '3000-0001'; }
   function caboDocRot(doc) { return doc === '3000-0001' ? '' : 'LB-' + (doc.indexOf('3000-') === 0 ? doc.slice(5) : doc) + ' · '; }
   function cabosImport(files) {
     busy('Lendo a(s) planilha(s)…');
@@ -2426,4 +2434,6 @@
   }
 
   window.RDA_ADMIN = { render: render };
+  // usado pela página do supervisor (mesmo quadro do ADM)
+  window.RDA_CTL = { jAvanco: jAvanco, controle: controle, DIAS: DIAS, ABREV: ABREV, prep: function (j) { j.map = {}; j.rdas.forEach(function (r) { j.map[r.enc + '|' + r.date] = r; }); j.encarregados.sort(function (a, b) { return (a.disciplina + a.nome).localeCompare(b.disciplina + b.nome); }); return j; } };
 })();
