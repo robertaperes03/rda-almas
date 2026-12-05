@@ -1842,7 +1842,7 @@
     var chip = function (k, t) { return '<button class="btn sm' + (S.cf.st === k ? '' : ' ghost') + '" data-cst="' + k + '">' + t + '</button>'; };
     var h = '<div class="rdahead" style="background:linear-gradient(135deg,#00695c,#26a69a)"><div class="num">🔌 LANÇAMENTO DE CABOS</div><div class="who">' + esc(S.colab) + '</div><div class="meta">' + D.cabos.length + ' cabos · ' + n.lig + ' ligados · ' + n.lan + ' lançados · ' + n.fl + ' falta lançar · ' + n.ff + ' falta fornecimento</div></div>' +
       (D.cabos.length ? '' : '<div class="alert">A lista de cabos ainda não foi importada pela administração.</div>') +
-      '<button class="btn block" id="cpdf" style="margin-bottom:10px">📄 PDF da lista de cabos completa</button>' +
+      '<div class="row" style="gap:8px;margin-bottom:10px"><button class="btn" id="cpdf">📄 PDF da lista completa</button><button class="btn orange" id="cnovo">＋ Cabo novo</button></div>' +
       '<div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">' + chip('fl', 'Falta lançar (' + n.fl + ')') + chip('lan', 'Lançados (' + n.lan + ')') + chip('lig', 'Ligados (' + n.lig + ')') + chip('ff', 'Falta fornec. (' + n.ff + ')') + chip('todos', 'Todos') + '</div>' +
       '<select id="cfl" style="margin-bottom:8px"><option value="">Todas as folhas</option>' + fls.map(function (f) { return '<option' + (S.cf.fl === f ? ' selected' : '') + '>' + esc(f) + '</option>'; }).join('') + '</select>' +
       '<div class="search"><input id="cq" placeholder="Procure o cabo, DE ou PARA" value="' + esc(S.cf.q) + '"></div><div id="clist"></div>' +
@@ -1869,6 +1869,12 @@
     document.getElementById('cvolta').onclick = function () { S.view = 'colab'; S.cabD = null; render(); window.scrollTo(0, 0); };
     document.getElementById('catu').onclick = function () { toast('Atualizando…', 1500); (navigator.onLine ? sync() : Promise.resolve()).then(function () { return cabosLoad(true); }).then(function () { if (S.view === 'cabos') renderCabos(); toast('Lista atualizada ✓', 2000); }).catch(function (e) { toast(e.message, 4000); }); };
     document.getElementById('cpdf').onclick = cabosPdf;
+    document.getElementById('cnovo').onclick = function () {
+      window.caboNovoForm(function (v) {
+        if (!navigator.onLine) return Promise.reject(new Error('Precisa de internet para cadastrar o cabo'));
+        return api('caboNovo', Object.assign({ colab: S.colab }, v), 60000).then(function () { return cabosLoad(true); }).then(function () { S.cf.st = 'todos'; S.cf.fl = ''; S.cf.q = v.id; renderCabos(); toast('Cabo ' + v.id + ' cadastrado ✓', 3000); });
+      }, sheet, closeSheet, toast);
+    };
     if (!S.cabFresh && navigator.onLine) { S.cabFresh = 1; cabosLoad(true).then(function () { if (S.view === 'cabos' && document.getElementById('sheet').classList.contains('hidden')) { var y = window.scrollY; renderCabos(); window.scrollTo(0, y); } }).catch(function () { }); }
   }
   function caboItem(c) {
@@ -1918,6 +1924,24 @@
     [].forEach.call(b.querySelectorAll('[data-ca]'), function (bt) { bt.onclick = function () { grava(bt.dataset.ca); }; });
     [].forEach.call(b.querySelectorAll('[data-cd]'), function (bt) { bt.onclick = function () { if (confirm('Desfazer "' + bt.textContent.replace('↩ ', '') + '" do cabo ' + c.id + '?')) grava('DESFAZ_' + bt.dataset.cd); }; });
   }
+  // formulário de cabo novo (campo e ADM): TAG, metros e bitola; DE/PARA opcionais
+  window.caboNovoForm = function (salvar, abre, fecha, aviso) {
+    var b = abre('<h3>＋ Cadastrar cabo</h3><p class="small muted" style="margin-top:0">Para cabo que não está na lista de cabos nem nos diagramas.</p>' +
+      '<label class="f">TAG do cabo *</label><input id="nct" autocapitalize="characters" placeholder="Ex.: 1011CJTR0001C05">' +
+      '<div class="grid2"><div><label class="f">Metros</label><input id="ncm" type="number" inputmode="decimal" placeholder="m"></div><div><label class="f">Bitola (mm²)</label><input id="ncs" list="ncsl" placeholder="Ex.: 2,5"><datalist id="ncsl"><option value="0,5"><option value="0,75"><option value="1"><option value="1,5"><option value="2,5"><option value="4"><option value="6"><option value="10"><option value="16"><option value="25"><option value="35"><option value="50"><option value="70"><option value="95"><option value="120"><option value="150"><option value="185"><option value="240"></datalist></div></div>' +
+      '<label class="f">Nº de condutores (opcional)</label><input id="ncc" placeholder="Ex.: 3x ou 4">' +
+      '<label class="f">DE (opcional)</label><input id="ncd" autocapitalize="characters"><label class="f">PARA (opcional)</label><input id="ncp" autocapitalize="characters">' +
+      '<label class="f">Observação</label><input id="nco">' +
+      '<div class="row" style="margin-top:12px"><button class="btn ghost" id="ncx">Cancelar</button><button class="btn" id="ncok">Cadastrar</button></div>');
+    b.querySelector('#ncx').onclick = fecha;
+    b.querySelector('#ncok').onclick = function () {
+      var g = function (id) { return b.querySelector(id).value.trim(); };
+      var v = { id: g('#nct').toUpperCase(), total: g('#ncm').replace(',', '.'), secao: g('#ncs'), ncond: g('#ncc'), de: g('#ncd'), para: g('#ncp'), obs: g('#nco') };
+      if (!v.id) return aviso('Informe a TAG do cabo', 3000);
+      var bt = b.querySelector('#ncok'); bt.disabled = true; bt.textContent = 'Cadastrando…';
+      salvar(v).then(function () { fecha(); }).catch(function (e) { bt.disabled = false; bt.textContent = 'Cadastrar'; aviso(e.message, 4000); });
+    };
+  };
   function sendCabo(op) {
     var up = op.fotoId ? DB.get('photos', op.fotoId).then(function (ph) {
       if (!ph) return '';
@@ -2111,64 +2135,121 @@
     if (!D) { $app.innerHTML = '<div class="card"><p class="empty" style="margin:0">Carregando…</p></div>'; supLoad().then(function (d) { if (d) renderSup(); }); return; }
     var q = norm(S.supQ || ''), encs = D.encarregados.filter(function (e) { return !q || norm(e.nome + ' ' + e.curto + ' ' + e.disciplina).indexOf(q) >= 0; }), meus = {};
     encs.forEach(function (e) { meus[e.nome] = 1; });
-    var tabs = [['rda', '📄 RDAs'], ['he', '⏰ Escalas'], ['fo', '📝 Formulários'], ['eq', '👥 Equipes'], ['pu', '📋 Punch']];
+    var tabs = [['rda', '📄 RDAs'], ['rs', '📊 Resumos'], ['pg', '🗓 Programação'], ['he', '⏰ Escalas'], ['fo', '📝 Formulários'], ['eq', '👥 Equipes'], ['pu', '📋 Punch']];
     var h = '<div class="rdahead"><div class="num">👔 SUPERVISOR</div><div class="who">' + esc(D.nome) + '</div><div class="meta">' + D.encarregados.length + ' encarregado(s) · ' + D.pessoas.length + ' pessoa(s)</div></div>' +
       '<div class="card" style="padding:10px"><div class="grid2"><div><label class="f" style="margin-top:0">De</label><input type="date" id="sude" style="width:100%;min-width:0;box-sizing:border-box" value="' + esc(D.de) + '"></div><div><label class="f" style="margin-top:0">Até</label><input type="date" id="suate" style="width:100%;min-width:0;box-sizing:border-box" value="' + esc(D.ate) + '"></div></div>' +
+      '<div class="row" style="margin-top:6px;flex-wrap:wrap;gap:6px"><button class="btn sm ghost" data-spr="0">Só o dia</button><button class="btn sm ghost" data-spr="6">7 dias</button><button class="btn sm ghost" data-spr="14">15 dias</button><button class="btn sm ghost" data-spr="30">31 dias</button></div>' +
       '<div class="search" style="margin:8px 0 0"><input id="suq" placeholder="Buscar encarregado" value="' + esc(S.supQ || '') + '"></div></div>' +
       '<div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:10px">' + tabs.map(function (t) { return '<button class="btn sm' + (S.st === t[0] ? '' : ' ghost') + '" data-stab="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div><div id="supc"></div>' +
       '<div class="bottombar"><button class="btn ghost" id="supsai">Sair</button><button class="btn ghost" id="supatu">🔄 Atualizar</button></div>';
     $app.innerHTML = h;
     [].forEach.call(document.querySelectorAll('[data-stab]'), function (b) { b.onclick = function () { S.st = b.dataset.stab; renderSup(); }; });
     document.getElementById('supsai').onclick = function () { if (!confirm('Sair? Para entrar de novo é só digitar o nome.')) return; S.sup = null; S.supD = null; DB.del('kv', 'supAuth'); DB.del('kv', 'supD'); render(); };
-    document.getElementById('supatu').onclick = function () { toast('Atualizando…', 1500); supLoad().then(function () { renderSup(); toast('Atualizado ✓', 1500); }); };
-    var mudaData = function () { S.supDe = document.getElementById('sude').value; S.supAte = document.getElementById('suate').value; if (!S.supDe || !S.supAte) return; toast('Buscando…', 2000); supLoad().then(function () { renderSup(); }); };
-    document.getElementById('sude').onchange = mudaData; document.getElementById('suate').onchange = mudaData;
+    document.getElementById('supatu').onclick = function () { S.supCtl = null; S.supHq = null; S.supFr = null; S.supPg = null; toast('Atualizando…', 1500); supLoad().then(function () { renderSup(); toast('Atualizado ✓', 1500); }); };
+    var mudaData = function (de, ate) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(de || '') || !/^\d{4}-\d{2}-\d{2}$/.test(ate || '')) return;
+      if (de > ate) { var t0 = de; de = ate; ate = t0; }
+      if (addDays(de, 61) < ate) { de = addDays(ate, -61); toast('Período máximo: 62 dias', 3000); }
+      S.supDe = de; S.supAte = ate; S.supCtl = null; S.supHq = null;
+      toast('Buscando ' + br(de) + ' a ' + br(ate) + '…', 3000); supLoad().then(function () { renderSup(); });
+    };
+    document.getElementById('sude').onchange = function () { mudaData(this.value, D.ate); };
+    document.getElementById('suate').onchange = function () { mudaData(D.de, this.value); };
+    [].forEach.call(document.querySelectorAll('[data-spr]'), function (b) { b.onclick = function () { mudaData(addDays(D.ate, -(+b.dataset.spr)), D.ate); }; });
     document.getElementById('suq').oninput = function () { S.supQ = this.value; clearTimeout(S.supQt); S.supQt = setTimeout(function () { var y = window.scrollY; renderSup(); var i = document.getElementById('suq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); window.scrollTo(0, y); }, 350); };
     var c = document.getElementById('supc'), x = '';
-    var dias = supDias(D.de, D.ate), fer = {}; (D.feriados || []).forEach(function (f) { fer[f] = 1; });
-    var cab = '<tr><th style="position:sticky;left:0;background:#fff;text-align:left;min-width:92px">Encarregado</th>' + dias.map(function (d) { var w = dow(d); return '<th style="font-size:11px;min-width:34px' + (w === 0 || fer[d] ? ';color:#9aa3b2' : '') + '">' + d.slice(8) + '/' + d.slice(5, 7) + '<br>' + DIASEM[w] + '</th>'; }).join('') + '</tr>';
-    var quadro = function (cel) { return '<div class="supq" style="overflow-x:auto;margin-bottom:10px"><table class="tbl" style="border-collapse:collapse;font-size:13px">' + cab + encs.map(function (e) { return '<tr><td style="position:sticky;left:0;background:#fff;font-weight:700;white-space:nowrap">' + esc(e.curto || e.nome) + '</td>' + dias.map(function (d) { return cel(e, d); }).join('') + '</tr>'; }).join('') + '</table></div>'; };
-    var td = function (t, cor, attr, tit) { return '<td style="text-align:center;padding:4px 2px;' + (cor ? 'background:' + cor + ';color:#fff;font-weight:700;' : '') + (attr ? 'cursor:pointer;' : '') + '"' + (attr || '') + (tit ? ' title="' + esc(tit) + '"' : '') + '>' + t + '</td>'; };
+    var CT = window.RDA_CTL, DS = CT ? CT.DIAS : ['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB'], dias = supDias(D.de, D.ate);
+    var cabT = function (col2) { return '<thead><tr><th style="left:0;z-index:2">Encarregado</th><th>' + col2 + '</th>' + dias.map(function (d) { return '<th>' + DS[dow(d)] + '<br>' + br(d).slice(0, 5) + '</th>'; }).join('') + '</tr></thead>'; };
+    var carrega = function (k, acao) {
+      var cur = S[k];
+      if (cur && cur.de === D.de && cur.ate === D.ate) return cur;
+      if (!S[k + 'Ld']) {
+        S[k + 'Ld'] = 1;
+        api(acao, { de: D.de, ate: D.ate }, 120000).then(function (j) { S[k + 'Ld'] = 0; S[k] = k === 'supCtl' && CT ? CT.prep(j) : j; renderSup(); })
+          .catch(function (e) { S[k + 'Ld'] = 0; var z = document.getElementById('supmapa'); if (z) z.innerHTML = '<div class="alert bad">' + esc(e.message) + '</div>'; });
+      }
+      return null;
+    };
     if (S.st === 'rda') {
-      var rdaDe = {}; D.rdas.forEach(function (r) { rdaDe[r.enc + '|' + r.date] = r; });
-      var heEsc = {}; D.he.forEach(function (hh) { if (hh.tipo === 'ESCALA' && hh.status !== 'RECUSADO' && hh.status !== 'CANCELADO') heEsc[hh.enc + '|' + hh.date] = 1; });
-      var trab = D.sitTrabalho || ['TRABALHO NORMAL'];
-      var cel = function (e, d) {
-        var r = rdaDe[e.nome + '|' + d], w = dow(d);
-        if (r) return td('✓', '#1e8e3e', ' data-rid="' + esc(r.id) + '"', r.numero);
-        if (d > D.hoje) return td('', '', '', '');
-        var st = D.situacoes[e.nome + '|' + d];
-        if (st && trab.indexOf(st) < 0) return td('<small style="font-size:9px">' + esc(st.split(' ')[0].slice(0, 6)) + '</small>', '', '', st);
-        if ((D.folgas || []).some(function (f) { return f.enc === e.nome && f.ini <= d && f.fim >= d; })) return td('F', '#1a73e8', '', 'Folga de campo');
-        if (w === 0 || fer[d] || (w === 6 && !heEsc[e.nome + '|' + d])) return td('·', '', '', '');
-        if (e.cobra !== 'SIM' && e.cobra !== 'PAPEL') return td('', '', '', 'Não cobra RDA');
-        return td('✗', '#d93025', '', 'Não entregue');
-      };
-      x = '<div class="card" style="padding:10px"><div class="card-h"><h2>Quadro de entregas de RDA</h2></div><p class="small muted" style="margin:0 0 6px">✓ entregue (toque para abrir) · ✗ não entregue · F folga · · sem expediente</p>' + quadro(cel) + '</div>';
+      var J = carrega('supCtl', 'sup_controle');
+      if (J) {
+        var ce = J.encarregados.filter(function (e) { return (e.cobra || e.papel) && meus[e.nome]; }), ctl = function (e, d) { return CT.controle(J, e, d); };
+        var prevP = 0, entP = 0, porEnc = {};
+        ce.forEach(function (e) { var st = porEnc[e.nome] = { p: 0, e: 0 }; dias.forEach(function (d) { var cc = ctl(e, d); if (cc.cobra) { st.p++; prevP++; } if (cc.rda || cc.via || cc.pap) { st.e++; entP++; } }); });
+        var ult = dias[dias.length - 1], hj = ce.map(function (e) { return ctl(e, ult); });
+        x = '<div class="kpis"><div><b>' + hj.filter(function (cc) { return cc.rda || cc.via || cc.pap; }).length + '/' + hj.filter(function (cc) { return cc.cobra; }).length + '</b><small>entregues em ' + br(ult).slice(0, 5) + '</small></div><div><b>' + entP + '/' + prevP + '</b><small>no período</small></div><div><b>' + Math.round(entP * 100 / Math.max(1, prevP)) + '%</b><small>aderência</small></div></div>';
+        x += '<div class="card"><div class="card-h"><h2>Mapa de recebimento</h2></div><div class="tablewrap"><table class="ctl">' + cabT('Entregue') + '<tbody>' + ce.map(function (e) {
+          var st = porEnc[e.nome];
+          return '<tr><td class="nm" style="position:sticky;left:0;background:#fff;z-index:1">' + esc(e.curto || e.nome) + '<br><small class="muted">' + esc(e.disciplina) + '</small></td><td><b>' + st.e + '/' + st.p + '</b></td>' + dias.map(function (d) {
+            var cc = ctl(e, d);
+            if (cc.via) return '<td class="ok" data-pdf="' + esc(cc.via.id) + '" title="' + esc(cc.obs) + '" style="background:#e3f2fd;color:#0b4f9c">✓<br><small>' + esc((cc.via.enc || '').split(' ')[0]) + '</small></td>';
+            if (cc.rda) return '<td class="ok" data-pdf="' + esc(cc.rda.id) + '" title="' + esc(cc.numero) + '"' + (cc.atraso ? ' style="background:#fff1e6;color:#a34600"' : '') + '>✓' + (cc.atraso ? '<br><small>+' + cc.atraso + 'd</small>' : '') + '</td>';
+            if (cc.pap) return '<td class="ok" data-pap="1" title="Entregue em papel">✓</td>';
+            if (cc.status === 'Pendente') return '<td class="pend" title="' + esc(cc.sit) + '">✗</td>';
+            if (cc.status === 'No prazo') return '<td style="background:#fff8e1;color:#a36b00;font-weight:700" title="Prazo ' + esc(br(cc.prazo.slice(0, 10)) + ' 12:00') + '">…</td>';
+            return '<td class="na" title="' + esc(cc.sit + (cc.obs ? ' – ' + cc.obs : '')) + '"><small>' + esc(CT.ABREV[cc.sit] || cc.sit.slice(0, 3)) + '</small></td>';
+          }).join('') + '</tr>';
+        }).join('') + '</tbody></table></div><p class="small muted">✓ entregue (toque para abrir o PDF; laranja = com atraso; azul = consta no RDA de outro encarregado) · … ainda no prazo (até 12:00 do próximo dia de atividade) · ✗ atrasado · siglas = situação que não cobra RDA (DSR, FER, F.C = folga de campo, PAR, CHU, N/T, PAP = papel…)</p></div>';
+      } else x = '<div class="card" id="supmapa"><p class="empty" style="margin:0">Carregando o mapa de recebimento…</p></div>';
       var l = D.rdas.filter(function (r) { return meus[r.enc]; }).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : a.enc.localeCompare(b.enc); });
-      x += '<div class="card"><div class="card-h"><h2>RDAs do período (' + l.length + ')</h2></div>' + (l.map(function (r) { return '<div class="rdaline" data-rid="' + esc(r.id) + '"><div class="tx"><b>' + br(r.date) + ' · ' + esc(supCurto(r.enc)) + '</b><small>' + esc(r.numero) + ' · ' + (r.presentes || 0) + '/' + (r.equipe || 0) + ' presentes · ' + (r.atividades || 0) + ' atividade(s)' + (r.paralisacoes ? ' · ' + r.paralisacoes + ' paralisação(ões)' : '') + (r.coment.length ? ' · 💬 ' + r.coment.length : '') + '</small></div><button class="btn sm ghost">Abrir</button></div>'; }).join('') || '<p class="empty">Nenhum RDA no período</p>') + '</div>';
-      c.innerHTML = x; [].forEach.call(c.querySelectorAll('.supq'), function (q3) { q3.scrollLeft = q3.scrollWidth; });
+      var sm = function (f) { return l.reduce(function (t, r) { return t + (Number(r[f]) || 0); }, 0); }, fo = D.forms.filter(function (f) { return meus[f.enc]; }), sf = function (f) { return fo.reduce(function (t, o) { return t + (Number(o[f]) || 0); }, 0); };
+      var eq = sm('equipe'), pr = sm('presentes'), diasR = {}; l.forEach(function (r) { diasR[r.date] = 1; });
+      var nd = Object.keys(diasR).length, armR = {}; fo.forEach(function (o) { if (o.armLinhas) armR[o.enc + '|' + o.date] = 1; });
+      var kp = function (v, t) { return '<div><b>' + v + '</b><small>' + t + '</small></div>'; };
+      x += '<div class="card"><div class="card-h"><h2>📥 Exportar</h2></div><div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn" id="suppdfall">📄 Todos num PDF só</button><button class="btn" id="suppdfarm" style="background:#00695c;border-color:#00695c">🔩 Montagem de armação (PDF)</button></div><p class="small muted" style="margin:6px 0 0">RDAs do período e do filtro acima (' + l.length + '). Fotos não entram no PDF da página do supervisor.</p></div>';
+      x += '<div class="card"><div class="card-h"><h2>RDAs do período (' + l.length + ')</h2></div><p class="small muted" style="margin-top:0">Toque para ver ou comentar.</p>' + (l.map(function (r) { return '<div class="rdaline" data-rid="' + esc(r.id) + '"><div class="tx"><b>' + br(r.date) + ' · ' + esc(supCurto(r.enc)) + '</b><small>' + esc(r.numero) + ' · ' + (r.presentes || 0) + '/' + (r.equipe || 0) + ' presentes · ' + (r.atividades || 0) + ' atividade(s)' + (r.paralisacoes ? ' · ' + r.paralisacoes + ' paralisação(ões)' : '') + (r.coment.length ? ' · 💬 ' + r.coment.length : '') + '</small></div><button class="btn sm ghost">Abrir</button></div>'; }).join('') || '<p class="empty">Nenhum RDA no período</p>') + '</div>';
+      c.innerHTML = x;
+      [].forEach.call(c.querySelectorAll('[data-pdf]'), function (b) { b.onclick = function () { supRdaPdf(b.dataset.pdf); }; });
+      document.getElementById('suppdfall').onclick = function () { supPdfMany(l.slice().reverse(), false); };
+      document.getElementById('suppdfarm').onclick = function () { supPdfMany(l.slice().reverse().filter(function (r) { return armR[r.enc + '|' + r.date]; }), true); };
+      [].forEach.call(c.querySelectorAll('[data-pap]'), function (b) { b.onclick = function () { toast('Entregue em papel (sem PDF no app)', 3000); }; });
       [].forEach.call(c.querySelectorAll('[data-rid]'), function (b) { b.onclick = function () { supAbreRda(D.rdas.filter(function (r) { return r.id === b.dataset.rid; })[0]); }; });
+    } else if (S.st === 'rs') {
+      var l = D.rdas.filter(function (r) { return meus[r.enc]; });
+      var sm = function (f, ls) { return (ls || l).reduce(function (t, r) { return t + (Number(r[f]) || 0); }, 0); }, fo = D.forms.filter(function (f) { return meus[f.enc]; }), sf = function (f, ls) { return (ls || fo).reduce(function (t, o) { return t + (Number(o[f]) || 0); }, 0); };
+      var eq = sm('equipe'), pr = sm('presentes'), diasR = {}; l.forEach(function (r) { diasR[r.date] = 1; });
+      var nd = Object.keys(diasR).length, armR = {}; fo.forEach(function (o) { if (o.armLinhas) armR[o.enc + '|' + o.date] = 1; });
+      var kp = function (v, t) { return '<div><b>' + v + '</b><small>' + t + '</small></div>'; };
+      x += '<div class="card"><div class="card-h"><h2>Resumo do período</h2></div><p class="small muted" style="margin-top:0">' + br(D.de) + ' a ' + br(D.ate) + (S.supQ ? ' · filtro: ' + esc(S.supQ) : '') + '</p>' +
+        '<h4 style="margin:6px 0 4px">👥 Efetivo e presença</h4><div class="kpis">' + kp(l.length, 'RDAs') + kp(pr + '/' + eq, 'presentes / na equipe') + kp(nd ? Math.round(pr / nd) : 0, 'presentes por dia (média)') + '</div>' +
+        '<div class="kpis">' + kp(eq - pr, 'ausências (faltas, folgas, férias…)') + kp(eq ? Math.round(pr * 100 / eq) + '%' : '–', 'presença') + kp(nd, 'dias com RDA') + '</div>' +
+        '<h4 style="margin:6px 0 4px">🛠 Atividades</h4><div class="kpis">' + kp(sm('atividades'), 'atividades') + kp(sm('paralisacoes'), 'paralisações') + kp(l.length ? (sm('atividades') / l.length).toFixed(1).replace('.', ',') : 0, 'atividades por RDA') + '</div>' +
+        '<h4 style="margin:6px 0 4px">🏗 Produção</h4><div class="kpis">' + kp(sf('juntasSold') + '<small style="font-size:12px">/' + sf('juntas') + '</small>', 'juntas soldadas / lançadas') + kp(String(Math.round(sf('pol') * 10) / 10).replace('.', ','), 'polegadas soldadas') + kp(sf('supSold') + '<small style="font-size:12px">/' + sf('suportes') + '</small>', 'suportes soldados / lançados') + '</div>' +
+        '<div class="kpis">' + kp(fmtN(sf('armKg')), 'kg de armação') + kp(sf('armLinhas'), 'linhas de armação') + kp(Object.keys(armR).length, 'dias com armação') + '</div></div>';
+      var CR = D.cabRes;
+      if (CR) x += '<div class="card"><div class="card-h"><h2>🔌 Cabos (elétrica)</h2></div><p class="small muted" style="margin-top:0">Lançamentos do formulário de cabos no período, por quem lançou.</p><div class="kpis">' + kp(CR.lan, 'cabos lançados') + kp(fmtN(Math.round(CR.m)), 'metros lançados') + kp(CR.lig, 'ligações (DE/PARA)') + '</div>' +
+        (Object.keys(CR.por).length ? '<table class="tbl" style="width:100%;font-size:13px"><tr><th style="text-align:left">Quem lançou</th><th>Lançados</th><th>Metros</th><th>Ligações</th></tr>' + Object.keys(CR.por).sort().map(function (n) { var q = CR.por[n]; return '<tr><td>' + esc(n) + '</td><td style="text-align:center">' + q.lan + '</td><td style="text-align:center">' + fmtN(Math.round(q.m)) + '</td><td style="text-align:center">' + q.lig + '</td></tr>'; }).join('') + '</table>' : '<p class="empty">Nenhum lançamento no período.</p>') + '</div>';
+      x += '<div class="card"><div class="card-h"><h2>Por encarregado</h2></div><div class="tablewrap"><table class="ctl"><thead><tr><th style="left:0;z-index:2">Encarregado</th><th>RDAs</th><th>Presentes / equipe</th><th>Presença</th><th>Ativid.</th><th>Paralis.</th><th>Juntas sold.</th><th>Pol</th><th>Suportes sold.</th><th>Armação (kg)</th></tr></thead><tbody>' +
+        encs.map(function (e) {
+          var le = l.filter(function (r) { return r.enc === e.nome; }), fe = fo.filter(function (o) { return o.enc === e.nome; }), q = sm('equipe', le), p2 = sm('presentes', le);
+          return '<tr><td class="nm" style="position:sticky;left:0;background:#fff;z-index:1">' + esc(e.curto || e.nome) + '<br><small class="muted">' + esc(e.disciplina) + '</small></td><td>' + le.length + '</td><td>' + p2 + '/' + q + '</td><td>' + (q ? Math.round(p2 * 100 / q) + '%' : '–') + '</td><td>' + sm('atividades', le) + '</td><td>' + sm('paralisacoes', le) + '</td><td>' + sf('juntasSold', fe) + '</td><td>' + fmtN(Math.round(sf('pol', fe) * 10) / 10) + '</td><td>' + sf('supSold', fe) + '</td><td>' + fmtN(sf('armKg', fe)) + '</td></tr>';
+        }).join('') + '</tbody></table></div></div>';
+      c.innerHTML = x;
+    } else if (S.st === 'pg') {
+      supProgTab(c, meus);
     } else if (S.st === 'he') {
-      var heDe = {}; D.he.forEach(function (hh) { (heDe[hh.enc + '|' + hh.date] = heDe[hh.enc + '|' + hh.date] || []).push(hh); });
       var cor = function (st) { return /APROV/.test(st) ? '#1e8e3e' : /RECUS|CANCEL/.test(st) ? '#d93025' : '#e8a400'; };
-      var cel2 = function (e, d) {
-        var l2 = heDe[e.nome + '|' + d]; if (!l2) return td('', '', '', '');
-        var n = l2.reduce(function (t, hh) { return t + hh.n; }, 0), st = l2.some(function (hh) { return /APROV/.test(hh.status); }) ? 'APROVADO' : l2.every(function (hh) { return /RECUS|CANCEL/.test(hh.status); }) ? 'RECUSADO' : 'PENDENTE';
-        return td(n, cor(st), ' data-hed="' + esc(e.nome + '|' + d) + '"', l2.map(function (hh) { return hh.tipo + ' ' + hh.status; }).join(', '));
-      };
-      x = '<button class="btn big orange" id="supnhe" style="margin-bottom:12px">＋ Fazer escala / hora extra de um encarregado</button>' +
-        '<div class="card" style="padding:10px"><div class="card-h"><h2>Quadro de escalas e extensões</h2></div><p class="small muted" style="margin:0 0 6px">Número = pessoas escaladas · verde aprovado · amarelo aguardando · vermelho recusado. Toque para ver quem foi escalado.</p>' + quadro(cel2) + '</div>';
+      var HQ = carrega('supHq', 'sup_heQuadro');
+      x = '<button class="btn big orange" id="supnhe" style="margin-bottom:12px">＋ Fazer escala / hora extra de um encarregado</button>';
+      var celH = function (e, d) { return { ped: HQ.pedidos.filter(function (hh) { return hh.date === d && hh.enc === e.nome; }), pap: (HQ.papel || []).filter(function (z) { return z.date === d && z.enc === e.nome; }) }; };
+      if (HQ) {
+        var he2 = HQ.encs.filter(function (e) { return meus[e.nome]; }).sort(function (a, b) { return (a.disciplina + a.nome).localeCompare(b.disciplina + b.nome); }), tot = 0;
+        var linhas = he2.map(function (e) {
+          var n = 0, tds = dias.map(function (d) { var cc = celH(e, d), ok = cc.ped.length + cc.pap.length > 0; if (ok) n++; return ok ? '<td class="ok" data-hq="' + esc(e.nome + '|' + d) + '" title="Entregue">✓</td>' : '<td></td>'; }).join('');
+          tot += n; return '<tr><td class="nm" style="position:sticky;left:0;background:#fff;z-index:1">' + esc(e.curto || e.nome) + '<br><small class="muted">' + esc(e.disciplina) + '</small></td><td><b>' + n + '</b></td>' + tds + '</tr>';
+        }).join('');
+        x += '<div class="kpis"><div><b>' + tot + '</b><small>entregues no período</small></div><div><b>' + he2.length + '</b><small>encarregados</small></div><div><b>' + HQ.pedidos.reduce(function (t, hh) { return t + hh.pessoas.length; }, 0) + '</b><small>pessoas escaladas</small></div></div>' +
+          '<div class="card"><div class="card-h"><h2>Escalas e extensões entregues</h2></div><div class="tablewrap"><table class="ctl">' + cabT('Entregues') + '<tbody>' + linhas + '</tbody></table></div><p class="small muted">✓ entregue (toque para ver quem foi escalado) · em branco = não entregou.</p></div>';
+      } else x += '<div class="card" id="supmapa"><p class="empty" style="margin:0">Carregando o quadro de escalas…</p></div>';
       var lh = D.he.filter(function (hh) { return meus[hh.enc]; }).sort(function (a, b) { return a.date < b.date ? 1 : -1; });
       x += '<div class="card"><div class="card-h"><h2>Pedidos do período (' + lh.length + ')</h2></div>' + (lh.map(function (hh) { return '<div class="rdaline" data-hed="' + esc(hh.enc + '|' + hh.date) + '" style="cursor:pointer"><div class="tx"><b>' + br(hh.date) + ' · ' + esc(supCurto(hh.enc)) + ' · ' + esc(hh.tipo) + '</b><small>' + esc(hh.ini) + ' às ' + esc(hh.fim) + ' · ' + hh.n + ' pessoa(s)' + (hh.porSup ? ' · feita por ' + esc(hh.porSup) : '') + '</small><div style="margin-top:4px"><span class="statebadge" style="background:' + cor(hh.status) + ';color:#fff">' + esc(hh.status) + (hh.noPrazo ? '' : ' · fora do prazo') + '</span></div></div><span class="muted">›</span></div>'; }).join('') || '<p class="empty">Nenhum pedido no período</p>') + '</div>';
-      c.innerHTML = x; [].forEach.call(c.querySelectorAll('.supq'), function (q3) { q3.scrollLeft = q3.scrollWidth; });
-      [].forEach.call(c.querySelectorAll('[data-hed]'), function (b) {
-        b.onclick = function () {
-          var k = b.dataset.hed.split('|'), l3 = D.he.filter(function (hh) { return hh.enc === k[0] && hh.date === k[1]; });
-          var sb = sheet('<h3>' + esc(supCurto(k[0])) + ' · ' + br(k[1]) + '</h3>' + l3.map(function (hh) { return '<div class="card" style="padding:10px"><b>' + esc(hh.tipo) + ' · ' + esc(hh.ini) + ' às ' + esc(hh.fim) + '</b> <span class="statebadge" style="background:' + cor(hh.status) + ';color:#fff">' + esc(hh.status) + '</span><p class="small" style="margin:6px 0">' + esc(hh.area ? hh.area + ' · ' : '') + esc(hh.motivo) + (hh.obsAdmin ? '<br><i>Obs. da administração: ' + esc(hh.obsAdmin) + '</i>' : '') + '</p><p class="small" style="margin:0"><b>Escalados (' + hh.pessoas.length + '):</b><br>' + hh.pessoas.map(esc).join('<br>') + '</p></div>'; }).join('') + '<button class="btn block ghost" id="hefe">Fechar</button>');
-          sb.querySelector('#hefe').onclick = closeSheet;
-        };
-      });
+      c.innerHTML = x;
+      var mostraHe = function (enc, d, l3, pap) {
+        var sb = sheet('<h3>' + esc(supCurto(enc)) + ' · ' + br(d) + '</h3>' + l3.map(function (hh) { return '<div class="card" style="padding:10px"><b>' + esc(hh.tipo) + ' · ' + esc(hh.ini) + ' às ' + esc(hh.fim) + '</b> <span class="statebadge" style="background:' + cor(hh.status) + ';color:#fff">' + esc(hh.status) + '</span><p class="small" style="margin:6px 0">' + esc(hh.area ? hh.area + ' · ' : '') + esc(hh.motivo) + (hh.porSup ? '<br>Feita por ' + esc(hh.porSup) : '') + (hh.obsAdmin ? '<br><i>Obs. da administração: ' + esc(hh.obsAdmin) + '</i>' : '') + '</p><p class="small" style="margin:0"><b>Escalados (' + hh.pessoas.length + '):</b><br>' + hh.pessoas.map(esc).join('<br>') + '</p></div>'; }).join('') + ((pap || []).length ? '<p class="small">✓ Entregue em papel (marcado pela administração)</p>' : '') + '<button class="btn block ghost" id="hefe">Fechar</button>');
+        sb.querySelector('#hefe').onclick = closeSheet;
+      };
+      [].forEach.call(c.querySelectorAll('[data-hq]'), function (b) { b.onclick = function () { var k = b.dataset.hq.split('|'), cc = celH({ nome: k[0] }, k[1]); mostraHe(k[0], k[1], cc.ped, cc.pap); }; });
+      [].forEach.call(c.querySelectorAll('[data-hed]'), function (b) { b.onclick = function () { var k = b.dataset.hed.split('|'); mostraHe(k[0], k[1], D.he.filter(function (hh) { return hh.enc === k[0] && hh.date === k[1]; }), []); }; });
       document.getElementById('supnhe').onclick = function () {
         var sb = sheet('<h3>Escala de qual encarregado?</h3><div class="namelist">' + D.encarregados.map(function (e) { return '<button data-he="' + esc(e.nome) + '"><span><b>' + esc(e.curto || e.nome) + '</b><small>' + esc(e.disciplina) + '</small></span></button>'; }).join('') + '</div>');
         [].forEach.call(sb.querySelectorAll('[data-he]'), function (q2) {
@@ -2182,7 +2263,11 @@
     } else if (S.st === 'fo') {
       var lf = D.forms.filter(function (f) { return meus[f.enc]; });
       x = lf.map(function (f) { return '<div class="rdaline" data-fo="' + esc(f.enc + '|' + f.date) + '" style="cursor:pointer"><div class="tx"><b>' + br(f.date) + ' · ' + esc(supCurto(f.enc)) + '</b><small>' + [f.juntas ? '🔥 ' + f.juntas + ' junta(s)' : '', f.suportes ? '🔩 ' + f.suportes + ' suporte(s)' : '', f.armLinhas ? '🧱 armação ' + fmtN(f.armKg) + ' kg (' + f.armLinhas + ' linha(s))' : ''].filter(String).join(' · ') + '</small></div><button class="btn sm ghost">Abrir</button></div>'; }).join('');
-      c.innerHTML = '<div class="card"><div class="card-h"><h2>Formulários enviados (' + lf.length + ')</h2></div>' + (x || '<p class="empty">Nada no período</p>') + '</div>';
+      var FB = [['arm', '🧱', 'Montagem de armação', 'Civil', '#00695c'], ['jun', '🔥', 'Solda de juntas e suportes', 'Mecânica · tubulação · solda', '#bf360c'], ['cab', '🔌', 'Lançamento de cabos', 'Elétrica', '#1a73e8']].filter(function (f) { return (D.areas || {})[f[0]]; });
+      if (S.supFv) return supFormView(c, S.supFv, meus);
+      c.innerHTML = FB.map(function (f) { return '<button class="btn big block" data-fv="' + f[0] + '" style="margin-bottom:10px;background:' + f[4] + ';border-color:' + f[4] + ';text-align:left;display:flex;align-items:center;gap:12px"><span style="font-size:30px">' + f[1] + '</span><span style="flex:1">' + f[2] + '<br><small style="font-weight:400;opacity:.9">' + f[3] + ' · resumo e últimos lançamentos</small></span><span>›</span></button>'; }).join('') +
+        '<div class="card"><div class="card-h"><h2>Formulários enviados pelos seus encarregados (' + lf.length + ')</h2></div>' + (x || '<p class="empty">Nada no período</p>') + '</div>';
+      [].forEach.call(c.querySelectorAll('[data-fv]'), function (b) { b.onclick = function () { S.supFv = b.dataset.fv; renderSup(); window.scrollTo(0, 0); }; });
       [].forEach.call(c.querySelectorAll('[data-fo]'), function (b) { b.onclick = function () { var k = b.dataset.fo.split('|'); supAbreForm(k[0], k[1]); }; });
     } else if (S.st === 'eq') {
       var ultRda = {}; D.rdas.forEach(function (r) { if (!ultRda[r.enc] || r.date > ultRda[r.enc]) ultRda[r.enc] = r.date; });
@@ -2300,16 +2385,140 @@
       if (!navigator.onLine) return toast('Precisa de internet', 3000);
       api('sup_comentar', { id: r.id, texto: t }).then(function () { closeSheet(); toast('Comentário enviado ✓ (o encarregado recebe um aviso)', 3500); return supLoad(); }).then(function () { renderSup(); }).catch(function (e) { toast(e.message, 4000); });
     };
-    b.querySelector('#srpdf').onclick = function () {
+    b.querySelector('#srpdf').onclick = function () { supRdaPdf(r.id); };
+  }
+  /* 📝 formulários por disciplina: resumo e últimos lançamentos (igual ao ADM, sem importação) */
+  function supFormView(c, tipo, meus) {
+    var D = S.supD, key = tipo + '|' + D.de + '|' + D.ate, F = (S.supFr || {})[key];
+    var tit = { arm: '🧱 Montagem de armação', jun: '🔥 Solda de juntas e suportes', cab: '🔌 Lançamento de cabos' }[tipo];
+    var topo = '<div class="row" style="align-items:center;margin-bottom:8px"><button class="btn sm ghost" id="fvvolta" style="flex:0 0 auto">‹ Formulários</button><b style="font-size:17px">' + tit + '</b></div><p class="small muted" style="margin:0 0 8px">Período ' + br(D.de) + ' a ' + br(D.ate) + ' (mude nas datas acima)</p>';
+    var bind = function () { document.getElementById('fvvolta').onclick = function () { S.supFv = null; renderSup(); }; };
+    if (!F) {
+      c.innerHTML = topo + '<div class="card"><p class="empty" style="margin:0">Carregando…</p></div>'; bind();
+      var p = tipo === 'jun' ? Promise.all([api('sup_formRes', { tipo: tipo, de: D.de, ate: D.ate }, 120000), fetch('juntas.json').then(function (r) { return r.json(); }), fetch('suportes.json').then(function (r) { return r.json(); }).catch(function () { return { areas: {}, sup: [] }; })]).then(function (z) { z[0].cat = z[1]; z[0].scat = z[2]; return z[0]; }) : api('sup_formRes', { tipo: tipo, de: D.de, ate: D.ate }, 120000);
+      p.then(function (r) { S.supFr = S.supFr || {}; S.supFr[key] = r; if (S.st === 'fo' && S.supFv === tipo) renderSup(); }).catch(function (e) { c.innerHTML = topo + '<div class="alert bad">' + esc(e.message) + '</div>'; bind(); });
+      return;
+    }
+    var kp = function (v, t) { return '<div><b>' + v + '</b><small>' + t + '</small></div>'; }, h = topo, tb = function (hd, rows) { return '<div style="max-height:360px;overflow:auto"><table class="tbl" style="width:100%;font-size:13px"><tr>' + hd.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr>' + rows.join('') + '</table></div>'; };
+    var q = norm(S.supQ || '');
+    if (tipo === 'arm') {
+      var ls = F.armacao.filter(function (a) { return !q || norm(a.enc).indexOf(q) >= 0; }), kg = ls.reduce(function (t, a) { return t + a.peso; }, 0), por = {}, bit = {}, dias = {};
+      ls.forEach(function (a) { var o = por[a.enc] = por[a.enc] || { kg: 0, n: 0 }; o.kg += a.peso; o.n++; bit[a.bitola] = (bit[a.bitola] || 0) + a.peso; dias[a.date] = 1; });
+      h += '<div class="kpis">' + kp(fmtN(Math.round(kg)), 'kg montados') + kp(ls.length, 'linhas lançadas') + kp(Object.keys(dias).length, 'dias com armação') + '</div>' +
+        '<div class="card"><div class="card-h"><h2>Por quem lançou</h2></div>' + tb(['Encarregado / colaborador', 'Linhas', 'kg'], Object.keys(por).sort().map(function (n) { return '<tr><td>' + esc(supCurto(n)) + '</td><td>' + por[n].n + '</td><td>' + fmtN(por[n].kg) + '</td></tr>'; })) + '</div>' +
+        '<div class="card"><div class="card-h"><h2>Por bitola</h2></div>' + tb(['Bitola (mm)', 'kg'], Object.keys(bit).sort(function (a, b) { return a - b; }).map(function (b) { return '<tr><td>' + esc(b) + '</td><td>' + fmtN(bit[b]) + '</td></tr>'; })) + '</div>' +
+        '<div class="card"><div class="card-h"><h2>Últimos lançamentos</h2></div>' + (ls.length ? tb(['Data', 'Quem', 'Área', 'Posição', 'Qtd', 'Ø', 'kg'], ls.slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; }).slice(0, 150).map(function (a) { return '<tr><td>' + br(a.date).slice(0, 5) + '</td><td>' + esc(supCurto(a.enc)) + '</td><td>' + esc(a.area) + '</td><td>' + esc(a.posicao) + '</td><td>' + esc(a.qtd) + '</td><td>' + esc(a.bitola) + '</td><td>' + fmtN(a.peso) + '</td></tr>'; })) : '<p class="empty">Nada no período</p>') + '</div>';
+    } else if (tipo === 'jun') {
+      var all = F.juntas || [], per = all.filter(function (j) { return j.date >= D.de && j.date <= D.ate && (!q || norm(j.enc).indexOf(q) >= 0); }), n = { SOLDADA: 0, RAIZ: 0, PONTEADA: 0 }, pol = 0;
+      per.forEach(function (j) { n[j.sit] = (n[j.sit] || 0) + 1; if (j.sit === 'SOLDADA') pol += j.diam || 0; });
+      var sp = (F.suportes || []).filter(function (j) { return j.date >= D.de && j.date <= D.ate && (!q || norm(j.enc).indexOf(q) >= 0); }), ss = sp.filter(function (j) { return j.sit === 'SOLDADO'; }).length;
+      h += '<div class="kpis">' + kp(n.SOLDADA, 'juntas soldadas') + kp(fmtN(Math.round(pol * 10) / 10), 'polegadas soldadas') + kp(n.RAIZ + ' / ' + n.PONTEADA, 'raiz / ponteadas') + '</div><div class="kpis">' + kp(per.length, 'lançamentos de juntas') + kp(ss, 'suportes soldados') + kp(sp.length, 'lançamentos de suportes') + '</div>';
+      if (F.cat && window.RDA_CTL) {
+        var av = window.RDA_CTL.jAvanco(F.cat, all), ar = {};
+        av.forEach(function (r) { var t = ar[r.area] = ar[r.area] || { tot: 0, sol: 0, pol: 0, polTot: 0 }; t.tot += r.tot; t.sol += r.sol; t.pol += r.pol; t.polTot += r.polTot; });
+        h += '<div class="card"><div class="card-h"><h2>📈 Avanço por área (desde o início)</h2></div>' + tb(['Área', 'Soldadas', '%', 'Polegadas'], Object.keys(ar).sort().map(function (a) { var t = ar[a]; return '<tr><td><b>' + a + '</b> ' + esc((F.cat.areas || {})[a] || '') + '</td><td>' + t.sol + '/' + t.tot + '</td><td>' + (t.tot ? Math.round(t.sol * 100 / t.tot) : 0) + '%</td><td>' + fmtN(Math.round(t.pol)) + ' / ' + fmtN(Math.round(t.polTot)) + '</td></tr>'; })) + '</div>';
+      }
+      h += '<div class="card"><div class="card-h"><h2>Últimos lançamentos de juntas</h2></div>' + (per.length ? tb(['Data', 'Encarregado', 'Área/FL', 'Junta', 'Situação', 'Soldador'], per.slice().sort(function (a, b) { return (b.date + a.area + a.fl + a.junta).localeCompare(a.date + b.area + b.fl + b.junta); }).slice(0, 200).map(function (j) { return '<tr><td>' + br(j.date).slice(0, 5) + '</td><td>' + (j.num === 'PAPEL' ? '📝 ' : '') + esc(supCurto(j.enc)) + '</td><td>' + esc(j.area + ' · ' + j.fl) + '</td><td><b>' + esc(j.junta) + '</b></td><td>' + esc(j.sit) + '</td><td>' + esc(j.soldador || '') + '</td></tr>'; })) : '<p class="empty">Nenhuma junta no período</p>') + '</div>' +
+        '<div class="card"><div class="card-h"><h2>Últimos lançamentos de suportes</h2></div>' + (sp.length ? tb(['Data', 'Encarregado', 'Suporte', 'Situação', 'Soldador'], sp.slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; }).slice(0, 200).map(function (j) { return '<tr><td>' + br(j.date).slice(0, 5) + '</td><td>' + esc(supCurto(j.enc)) + '</td><td><b>' + esc(j.tag) + '</b></td><td>' + esc(j.sit) + '</td><td>' + esc(j.soldador || '') + '</td></tr>'; })) : '<p class="empty">Nenhum suporte no período</p>') + '</div>';
+    } else {
+      var cnt = { fl: 0, lan: 0, lig: 0, ff: 0 }, mt = 0, lst = {};
+      F.cabos.forEach(function (cb) { var s = window.caboSit(F.st[cb.k]); cnt[s.k]++; var o = F.st[cb.k]; if (o && o.lan && o.lan.m) mt += Number(o.lan.m) || 0; var g = cb.fl.split(' · ')[0].replace(/ FL\d+$/, ''); g = /^\d\./.test(g) ? 'LB-3000-0001' : g; var t = lst[g] = lst[g] || { n: 0, lan: 0, lig: 0 }; t.n++; if (s.k === 'lan') t.lan++; if (s.k === 'lig') t.lig++; });
+      var AC = { LANCADO: 'Lançado', LIGADO_DE: 'Ligado DE', LIGADO_PARA: 'Ligado PARA', FALTA_FORN: 'Falta fornecimento' };
+      var rg = (F.regs || []).filter(function (g) { return g.date >= D.de && g.date <= D.ate && g.acao.indexOf('DESFAZ_') < 0 && (!q || norm(g.por).indexOf(q) >= 0); }).reverse();
+      h += '<div class="kpis">' + kp(F.cabos.length, 'cabos na lista') + kp(cnt.lig, '🟢 ligados') + kp(cnt.lan, '🟡 lançados') + '</div><div class="kpis">' + kp(cnt.fl, '⚪ falta lançar') + kp(cnt.ff, '🔴 falta fornecimento') + kp(fmtN(Math.round(mt)), 'metros lançados (total)') + '</div>' +
+        '<button class="btn block" id="fvcpdf" style="margin-bottom:10px">📄 PDF da lista de cabos completa</button>' +
+        '<div class="card"><div class="card-h"><h2>Por lista / diagrama</h2></div>' + tb(['Lista', 'Cabos', 'Lançados', 'Ligados'], Object.keys(lst).sort().map(function (g) { var t = lst[g]; return '<tr><td>' + esc(g) + '</td><td>' + t.n + '</td><td>' + t.lan + '</td><td>' + t.lig + '</td></tr>'; })) + '</div>' +
+        '<div class="card"><div class="card-h"><h2>Últimos lançamentos (' + rg.length + ')</h2></div>' + (rg.length ? tb(['Data', 'Cabo', 'O que', 'Metros', 'Quem lançou', 'Obs.'], rg.slice(0, 200).map(function (g) { return '<tr><td>' + br(g.date).slice(0, 5) + '</td><td><b>' + esc(g.id) + '</b></td><td>' + esc(AC[g.acao] || g.acao) + '</td><td>' + (g.m === '' ? '' : fmtN(g.m)) + '</td><td>' + esc(g.por) + '</td><td>' + esc(g.obs || '') + '</td></tr>'; })) : '<p class="empty">Nenhum lançamento no período</p>') + '</div>';
+    }
+    c.innerHTML = h; bind();
+    var bp = document.getElementById('fvcpdf');
+    if (bp) bp.onclick = function () {
+      toast('Montando o PDF…', 8000);
+      supPdfBase().then(function (logo) { return window.newPdfDoc().then(function (doc) { window.buildCabosPdf(F, { logo: logo, emitido: br(today()) + ' ' + new Date().toTimeString().slice(0, 5), por: D.nome }, doc); return doc.save(today() + ' - Lista de cabos - situacao.pdf'); }); })
+        .then(function () { toast('PDF pronto ✓', 2500); }).catch(function (e) { toast('Erro: ' + e.message, 5000); });
+    };
+  }
+  /* 🗓 programação semanal dos encarregados do supervisor */
+  function supProgTab(c, meus) {
+    var P = S.supPg;
+    if (!P || (S.supPgSem && P.semana !== S.supPgSem)) {
+      c.innerHTML = '<div class="card"><p class="empty" style="margin:0">Carregando a programação…</p></div>';
+      api('sup_prog', { semana: S.supPgSem || '' }, 90000).then(function (r) { S.supPg = r; S.supPgSem = r.semana; if (S.st === 'pg') renderSup(); }).catch(function (e) { c.innerHTML = '<div class="alert bad">' + esc(e.message) + '</div>'; });
+      return;
+    }
+    var it = P.itens.filter(function (p) { return meus[p.enc]; }), stOf = function (p) { return p.status === 'REALIZADO' ? 'ok' : p.status === 'EM ANDAMENTO' || (p.rdas || []).length ? 'and' : 'nao'; };
+    var nOk = it.filter(function (p) { return stOf(p) === 'ok'; }).length, nAnd = it.filter(function (p) { return stOf(p) === 'and'; }).length;
+    var pctQ = function (p) { var a = Number(String(p.real).replace(',', '.')), b = Number(String(p.qtd).replace(',', '.')); if (p.status === 'REALIZADO') return 100; return a > 0 && b > 0 ? Math.min(100, Math.round(a * 100 / b)) : 0; };
+    var fis = it.length ? Math.round(it.reduce(function (t, p) { return t + pctQ(p); }, 0) / it.length) : 0;
+    var kp = function (v, t) { return '<div><b>' + v + '</b><small>' + t + '</small></div>'; };
+    var fimS = addDays(P.semana, 6), fora = P.fora.filter(function (a) { return meus[a.enc]; });
+    var h = '<div class="card" style="padding:10px"><label class="f" style="margin-top:0">Semana</label><select id="pgsem">' + (P.semanas.length ? P.semanas : [P.semana]).map(function (s) { return '<option value="' + s + '"' + (s === P.semana ? ' selected' : '') + '>' + br(s).slice(0, 5) + ' a ' + br(addDays(s, 6)) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="kpis">' + kp(nOk + '/' + it.length, 'concluídas') + kp(nAnd, 'em andamento') + kp(it.length - nOk - nAnd, 'não iniciadas') + '</div><div class="kpis">' + kp(it.length ? Math.round(nOk * 100 / it.length) + '%' : '–', 'concluídas (itens)') + kp(fis + '%', 'avanço pelas quantidades') + kp(fora.length, 'fora da programação') + '</div>' +
+      '<div class="progbar" style="margin-bottom:12px"><div style="width:' + fis + '%"></div></div>';
+    var encs2 = {}; it.forEach(function (p) { (encs2[p.enc] = encs2[p.enc] || []).push(p); });
+    Object.keys(encs2).sort(function (a, b) { return supCurto(a).localeCompare(supCurto(b)); }).forEach(function (en) {
+      var l2 = encs2[en], ok2 = l2.filter(function (p) { return stOf(p) === 'ok'; }).length;
+      h += '<div class="card"><div class="card-h"><h2>' + esc(supCurto(en)) + ' <span class="muted small" style="margin-left:6px">' + ok2 + '/' + l2.length + ' concluídas</span></h2></div>' + l2.map(function (p) {
+        var s = stOf(p), pc = pctQ(p), dias = Object.keys(p.dia || {}).sort().map(function (d) { return DIASEM[dow(d)]; }).join(' ');
+        return '<div class="pitem ' + (s === 'ok' ? 'done' : s === 'and' ? 'part' : '') + '" style="align-items:flex-start"><div class="ic">' + (s === 'ok' ? '✓' : s === 'and' ? '◐' : '○') + '</div><div class="tx"><b>' + esc(p.atividade) + '</b><small>' +
+          [p.area, p.qtd !== '' && p.qtd != null ? 'Previsto: ' + fmtN(p.qtd) + ' ' + p.un : '', p.real !== '' && p.real != null ? 'Feito: ' + fmtN(p.real) + ' ' + p.un + ' (' + pc + '%)' : '', dias ? 'Dias: ' + dias : p.dias].filter(String).map(esc).join(' · ') +
+          ((p.rdas || []).length ? '<br>📄 No RDA: ' + p.rdas.map(function (r) { return br(r.date).slice(0, 5) + (r.qtd ? ' (' + esc(r.qtd) + ')' : ''); }).join(', ') : '') +
+          (p.baixa ? '<br>✔ Baixa por ' + esc(p.baixa.por) + ' em ' + esc(br(p.baixa.em.slice(0, 10)).slice(0, 5)) + (p.baixa.obs ? ' – ' + esc(p.baixa.obs) : '') : '') + '</small></div>' +
+          (s === 'ok' ? '<button class="btn sm ghost" data-pre="' + esc(p.id) + '">↩ Reabrir</button>' : '<button class="btn sm" data-pbx="' + esc(p.id) + '">✓ Dar baixa</button>') + '</div>';
+      }).join('') + '</div>';
+    });
+    if (!it.length) h += '<div class="card"><p class="empty" style="margin:0">Nenhuma atividade programada para os seus encarregados nesta semana.</p></div>';
+    h += '<div class="card"><div class="card-h"><h2>🆕 Feito fora da programação (' + fora.length + ')</h2></div><p class="small muted" style="margin-top:0">Atividades lançadas nos RDAs de ' + br(P.semana).slice(0, 5) + ' a ' + br(fimS).slice(0, 5) + ' que não estavam na programação.</p>' +
+      (fora.map(function (a) { return '<div class="rdaline"><div class="tx"><b>' + br(a.date).slice(0, 5) + ' · ' + esc(supCurto(a.enc)) + '</b><small>' + esc(a.desc) + (a.area ? ' · ' + esc(a.area) : '') + (a.qtd ? ' · ' + esc(a.qtd) : '') + ' · ' + esc(a.num) + '</small></div></div>'; }).join('') || '<p class="empty">Nada fora da programação.</p>') + '</div>';
+    c.innerHTML = h;
+    document.getElementById('pgsem').onchange = function () { S.supPgSem = this.value; S.supPg = null; renderSup(); };
+    var envia = function (par, msg) {
       if (!navigator.onLine) return toast('Precisa de internet', 3000);
-      toast('Montando o PDF…', 10000);
-      Promise.all([api('sup_rda', { id: r.id }, 120000), carregaJs('pdf-lib.min.js').then(function () { return carregaJs('pdfa.js'); }).then(function () {
+      toast('Salvando…', 3000);
+      api('sup_progBaixa', par).then(function () { closeSheet(); return api('sup_prog', { semana: P.semana }, 90000); }).then(function (r) { S.supPg = r; var y = window.scrollY; renderSup(); window.scrollTo(0, y); toast(msg, 2500); }).catch(function (e) { toast(e.message, 4000); });
+    };
+    [].forEach.call(c.querySelectorAll('[data-pbx]'), function (b) {
+      b.onclick = function () {
+        var p = it.filter(function (x) { return x.id === b.dataset.pbx; })[0]; if (!p) return;
+        var sb = sheet('<h3>Dar baixa</h3><p style="margin:0 0 8px"><b>' + esc(p.atividade) + '</b><br><small class="muted">' + esc(supCurto(p.enc)) + (p.area ? ' · ' + esc(p.area) : '') + '</small></p>' +
+          '<label class="f">Quantidade realizada' + (p.un ? ' (' + esc(p.un) + ')' : '') + '</label><input id="pbq" type="number" inputmode="decimal" value="' + esc(p.real !== '' && p.real != null ? p.real : p.qtd) + '"><p class="small muted" style="margin:4px 0 0">Previsto: ' + esc(fmtN(p.qtd)) + ' ' + esc(p.un) + '</p>' +
+          '<label class="f">Observação</label><textarea id="pbo" placeholder="Ex.: falta 1 suporte, concluir na próxima semana"></textarea>' +
+          '<div class="row" style="margin-top:12px"><button class="btn ghost" id="pbx">Cancelar</button><button class="btn" id="pbok">✓ Dar baixa</button></div>');
+        sb.querySelector('#pbx').onclick = closeSheet;
+        sb.querySelector('#pbok').onclick = function () { envia({ id: p.id, qtd: sb.querySelector('#pbq').value, obs: sb.querySelector('#pbo').value.trim() }, 'Baixa dada ✓'); };
+      };
+    });
+    [].forEach.call(c.querySelectorAll('[data-pre]'), function (b) { b.onclick = function () { if (confirm('Reabrir esta atividade?')) envia({ id: b.dataset.pre, reabrir: true }, 'Reaberta'); }; });
+  }
+  function supPdfMany(list, arm) {
+    if (!list.length) return toast(arm ? 'Nenhuma montagem de armação no período' : 'Nenhum RDA no período', 3000);
+    if (!navigator.onLine) return toast('Precisa de internet', 3000);
+    var D = S.supD, i = 0, n = 0;
+    supPdfBase().then(function (logo) {
+      return window.newPdfDoc().then(function (doc) {
+        return list.reduce(function (c, r) {
+          return c.then(function () {
+            toast('Gerando ' + (++i) + ' de ' + list.length + '…', 60000);
+            return api('sup_rda', { id: r.id }, 120000).then(function (j) {
+              if (arm) { if ((j.rda.armacao || []).length) { n++; window.buildArmacaoPdf(j.rda, { logo: logo }, doc); } }
+              else { n++; window.buildRdaPdf(j.rda, { logo: logo, assinatura: j.assinatura, fotos: [] }, doc); }
+            });
+          });
+        }, Promise.resolve()).then(function () { if (!n) throw new Error('nenhuma montagem de armação nos RDAs do período'); toast('Finalizando o arquivo…', 30000); return doc.save((arm ? 'Montagem de armação ' : 'RDAs ') + D.de + (D.ate !== D.de ? ' a ' + D.ate : '') + ' - ' + D.nome + '.pdf'); });
+      });
+    }).then(function () { toast('PDF pronto ✓', 2500); }).catch(function (e) { toast('Erro: ' + e.message, 5000); });
+  }
+  function supRdaPdf(id) {
+    (function () {
+      if (!navigator.onLine) return toast('Precisa de internet', 3000);
+      toast('Abrindo o RDA em PDF…', 10000);
+      Promise.all([api('sup_rda', { id: id }, 120000), carregaJs('pdf-lib.min.js').then(function () { return carregaJs('pdfa.js'); }).then(function () {
         return fetch('logo.jpg').then(function (x) { return x.blob(); }).then(function (bl) { return new Promise(function (res) { var f = new FileReader(); f.onload = function () { res(f.result); }; f.onerror = function () { res(''); }; f.readAsDataURL(bl); }); }).catch(function () { return ''; });
       })]).then(function (z) {
         var j = z[0];
         return window.newPdfDoc().then(function (doc) { window.buildRdaPdf(j.rda, { logo: z[1], assinatura: j.assinatura, fotos: [] }, doc); return doc.save(j.rda.date + ' - ' + j.rda.numero + '.pdf'); });
       }).then(function () { toast('PDF pronto ✓', 2500); }).catch(function (e) { toast('Erro: ' + e.message, 5000); });
-    };
+    })();
   }
 
   /* ---------------- avisos, notificações, ajuda, instalação ---------------- */
