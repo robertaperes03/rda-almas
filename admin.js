@@ -1885,29 +1885,11 @@
   function cadSup() {
     var box = document.getElementById('cadbox');
     api('admin_supList').then(function (r) {
-      var ac = {}; r.acessos.forEach(function (a) { ac[a.sup] = a; });
-      box.innerHTML = '<div class="card"><div class="card-h"><h2>👔 Página dos supervisores</h2></div><p class="small muted" style="margin-top:0">Cada supervisor entra com usuário e senha e vê só os encarregados ligados a ele no cadastro (campo Supervisor): equipes, RDAs, escalas, formulários e o punch list completo. Ele pode dar baixa no punch, mudar pessoas entre os encarregados dele, comentar os RDAs e fazer a escala/hora extra dos encarregados dele.</p>' +
+      box.innerHTML = '<div class="card"><div class="card-h"><h2>👔 Página dos supervisores</h2></div><p class="small muted" style="margin-top:0">O supervisor abre o link e digita só o nome dele (como está no campo Supervisor do cadastro dos encarregados). Ele vê só os encarregados ligados a ele: equipes, RDAs, escalas, formulários e o punch list completo. Pode dar baixa no punch, mudar pessoas entre os encarregados dele, comentar os RDAs e fazer a escala/hora extra dos encarregados dele.</p>' +
         '<label class="f">Link para mandar ao supervisor</label><div style="display:flex;gap:8px"><input id="suplink" readonly value="' + esc(supLink()) + '" style="flex:1"><button class="btn sm" id="supcp">Copiar</button></div></div>' +
-        '<div class="card">' + (r.supervisores.map(function (s) {
-          var a = ac[s.nome];
-          return '<div class="rdaline"><div class="tx"><b>' + esc(s.nome) + '</b><small>' + esc(s.encs.join(', ')) + '<br>' + (a ? 'Usuário: <span style="font-weight:700;color:var(--navy)">' + esc(a.login) + '</span>' + (a.ativo ? '' : ' · <span style="color:#d93025">bloqueado</span>') + (a.ultimo ? ' · último acesso ' + esc(a.ultimo) : ' · ainda não entrou') : '<span class="muted">sem acesso criado</span>') + '</small></div><button class="btn sm' + (a ? ' ghost' : '') + '" data-sup="' + esc(s.nome) + '">' + (a ? 'Editar' : 'Criar acesso') + '</button></div>';
-        }).join('') || '<p class="empty">Nenhum supervisor no cadastro dos encarregados.</p>') + '</div>';
+        '<div class="card"><div class="card-h"><h2>Supervisores no cadastro</h2></div>' + (r.supervisores.map(function (s) { return '<div class="rdaline"><div class="tx"><b>' + esc(s.nome) + '</b><small>' + esc(s.encs.join(', ')) + '</small></div></div>'; }).join('') || '<p class="empty">Nenhum supervisor no cadastro dos encarregados.</p>') +
+        '<p class="small muted" style="margin:8px 0 0">Para mudar quem é supervisor de quem, edite o encarregado em <b>Encarregados</b> (campo Supervisor).</p></div>';
       document.getElementById('supcp').onclick = function () { var i = document.getElementById('suplink'); i.select(); try { navigator.clipboard.writeText(i.value); } catch (e) { document.execCommand('copy'); } done('Link copiado ✓'); };
-      [].forEach.call(box.querySelectorAll('[data-sup]'), function (b) {
-        b.onclick = function () {
-          var nome = b.dataset.sup, a = ac[nome];
-          var sug = a ? a.login : U().norm(nome).toLowerCase().split(' ').filter(String).slice(0, 2).join('.');
-          var g = sheetUI('<h3>Acesso de ' + esc(nome) + '</h3><label class="f">Usuário</label><input id="sulg" value="' + esc(sug) + '" autocapitalize="none"><label class="f">' + (a ? 'Nova senha (deixe em branco para manter)' : 'Senha (mínimo 6)') + '</label><input id="susn" type="text" autocomplete="off">' +
-            (a ? '<label class="chk" style="margin-top:8px"><input type="checkbox" id="suat"' + (a.ativo ? ' checked' : '') + '> Acesso liberado</label>' : '') +
-            '<p class="small muted">Passe o usuário e a senha para o supervisor junto com o link.</p><div class="row"><button class="btn ok" id="susv">💾 Salvar</button><button class="btn ghost" id="sucx">Cancelar</button></div>');
-          g.querySelector('#sucx').onclick = closeUI;
-          g.querySelector('#susv').onclick = function () {
-            busy('Salvando…');
-            api('admin_supSave', { orig: a ? a.login : '', login: g.querySelector('#sulg').value, senha: g.querySelector('#susn').value, sup: nome, ativo: a ? g.querySelector('#suat').checked : true })
-              .then(function () { closeUI(); done('Acesso salvo ✓'); cadSup(); }).catch(function (e) { done('Erro: ' + e.message); });
-          };
-        };
-      });
     }).catch(cadErro);
   }
   /* ----- 📝 quem pode abrir cada formulário de campo ----- */
