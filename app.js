@@ -2073,15 +2073,28 @@
 
   /* ---------------- 👔 página do supervisor ---------------- */
   function renderSupLogin() {
-    $app.innerHTML = '<h1>👔 Acompanhamento do supervisor</h1><div class="card"><label class="f">Usuário</label><input id="sul" autocapitalize="none" autocomplete="username"><label class="f">Senha</label><input id="sus" type="password" autocomplete="current-password"><button class="btn big" id="sugo" style="margin-top:12px">Entrar</button><p class="small muted">O usuário e a senha são criados pela administração (planejamento).</p></div>';
-    document.getElementById('sugo').onclick = function () {
-      var bt = this, l = document.getElementById('sul').value.trim(), sn = document.getElementById('sus').value;
-      if (!l || !sn || bt.disabled) return; bt.disabled = true; bt.textContent = 'Entrando…';
-      api('sup_login', { login: l, senha: sn }).then(function (r) {
-        S.sup = { token: r.token, nome: r.nome, login: r.login }; S.key = 'SUP';
-        return DB.put('kv', 'supAuth', S.sup).then(function () { return refreshBoot(); }).then(function () { return supLoad(); });
-      }).then(function () { S.view = null; render(); }).catch(function (e) { bt.disabled = false; bt.textContent = 'Entrar'; toast(e.message, 4000); });
+    $app.innerHTML = '<h1>👔 Acompanhamento do supervisor</h1><div class="card"><label class="f">Seu nome</label><input id="sun" autocomplete="name" placeholder="Ex.: Paulo Sergio"><button class="btn big" id="sugo" style="margin-top:12px">Entrar</button><div id="suop" style="margin-top:10px"></div></div>';
+    var entra = function (r) {
+      S.sup = { token: r.token, nome: r.nome, login: '' }; S.key = 'SUP';
+      return DB.put('kv', 'supAuth', S.sup).then(function () { return refreshBoot(); }).then(function () { return supLoad(); }).then(function () { S.view = null; render(); });
     };
+    var vai = function (escolha) {
+      var bt = document.getElementById('sugo'), n = document.getElementById('sun').value.trim();
+      if (!n && !escolha) return toast('Digite seu nome', 2500);
+      if (bt.disabled) return; bt.disabled = true; bt.textContent = 'Entrando…';
+      api('sup_login', { nome: n, escolha: escolha || '' }).then(function (r) {
+        if (r.opcoes) {
+          bt.disabled = false; bt.textContent = 'Entrar';
+          var el = document.getElementById('suop');
+          el.innerHTML = '<p class="small muted" style="margin:0 0 6px">Qual destes é você?</p><div class="namelist">' + r.opcoes.map(function (o) { return '<button data-suo="' + esc(o) + '"><span><b>' + esc(o) + '</b></span></button>'; }).join('') + '</div>';
+          [].forEach.call(el.querySelectorAll('[data-suo]'), function (b) { b.onclick = function () { vai(b.dataset.suo); }; });
+          return;
+        }
+        return entra(r);
+      }).catch(function (e) { bt.disabled = false; bt.textContent = 'Entrar'; toast(e.message, 4500); });
+    };
+    document.getElementById('sugo').onclick = function () { vai(); };
+    document.getElementById('sun').onkeydown = function (e) { if (e.key === 'Enter') vai(); };
   }
   function supLoad() {
     if (!navigator.onLine) return Promise.resolve(S.supD);
@@ -2099,7 +2112,7 @@
       '<div class="bottombar"><button class="btn ghost" id="supsai">Sair</button><button class="btn ghost" id="supatu">🔄 Atualizar</button></div>';
     $app.innerHTML = h;
     [].forEach.call(document.querySelectorAll('[data-stab]'), function (b) { b.onclick = function () { S.st = b.dataset.stab; renderSup(); window.scrollTo(0, 0); }; });
-    document.getElementById('supsai').onclick = function () { if (!confirm('Sair da conta de supervisor?')) return; S.sup = null; S.supD = null; DB.del('kv', 'supAuth'); DB.del('kv', 'supD'); render(); };
+    document.getElementById('supsai').onclick = function () { if (!confirm('Sair? Para entrar de novo é só digitar o nome.')) return; S.sup = null; S.supD = null; DB.del('kv', 'supAuth'); DB.del('kv', 'supD'); render(); };
     document.getElementById('supatu').onclick = function () { toast('Atualizando…', 1500); supLoad().then(function () { renderSup(); toast('Atualizado ✓', 1500); }); };
     var c = document.getElementById('supc'), x = '';
     var ultRda = {}; D.rdas.forEach(function (r) { if (!ultRda[r.enc] || r.date > ultRda[r.enc]) ultRda[r.enc] = r.date; });
