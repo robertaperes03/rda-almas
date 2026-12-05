@@ -2177,11 +2177,12 @@
   function quadroUI() {
     var b = sheetUI('<h3>🖨 Quadro de equipes</h3><p class="small muted" style="margin-top:0">A4 deitado, uma folha por grupo, equipes em duas colunas. O encarregado vem destacado no topo de cada equipe.</p>' +
       '<label class="f">Separar as folhas por</label><select id="qmod"><option value="disc">Disciplina (recomendado)</option><option value="sup">Supervisor</option></select>' +
-      '<label class="person" style="cursor:pointer;margin-top:10px"><input type="checkbox" id="qset" checked style="width:24px;height:24px;min-height:0;flex:0 0 24px"><div class="pinfo"><b>Incluir setores de apoio</b><small>Uma folha com os setores</small></div></label>' +
+      '<label class="person" style="cursor:pointer;margin-top:10px"><input type="checkbox" id="qjun" checked style="width:24px;height:24px;min-height:0;flex:0 0 24px"><div class="pinfo"><b>Juntar grupos pequenos na mesma folha</b><small>Se o grupo inteiro cabe no espaço que sobrou, ele entra na mesma folha (economiza papel). Desmarque para uma folha por grupo.</small></div></label>' +
+      '<label class="person" style="cursor:pointer"><input type="checkbox" id="qset" checked style="width:24px;height:24px;min-height:0;flex:0 0 24px"><div class="pinfo"><b>Incluir setores de apoio</b><small>Uma folha com os setores</small></div></label>' +
       '<label class="person" style="cursor:pointer"><input type="checkbox" id="qsem" checked style="width:24px;height:24px;min-height:0;flex:0 0 24px"><div class="pinfo"><b>Incluir quem está sem equipe</b></div></label>' +
       '<div class="row" style="margin-top:12px"><button class="btn ghost" id="qx">Cancelar</button><button class="btn" id="qok">Gerar PDF</button></div>');
     b.querySelector('#qx').onclick = closeUI;
-    b.querySelector('#qok').onclick = function () { var o = { modo: b.querySelector('#qmod').value, setores: b.querySelector('#qset').checked, sem: b.querySelector('#qsem').checked }; closeUI(); quadroPdf(o); };
+    b.querySelector('#qok').onclick = function () { var o = { juntar: b.querySelector('#qjun').checked, modo: b.querySelector('#qmod').value, setores: b.querySelector('#qset').checked, sem: b.querySelector('#qsem').checked }; closeUI(); quadroPdf(o); };
   }
   function quadroDados(ef, o) {
     var info = ef.encInfo || [], porEnc = {};
@@ -2213,7 +2214,7 @@
     busy('Montando o quadro…');
     Promise.all([api('admin_efeList'), prepPdf()]).then(function (x) {
       var D = quadroDados(x[0], o), agora = new Date();
-      return window.newPdfDoc().then(function (doc) { window.buildQuadroEquipesPdf(D, { logo: x[1], emitido: br(today()) + ' ' + agora.toTimeString().slice(0, 5) }, doc); return doc.save(today() + ' - Quadro de equipes por ' + (o.modo === 'sup' ? 'supervisor' : 'disciplina') + '.pdf'); });
+      return window.newPdfDoc().then(function (doc) { window.buildQuadroEquipesPdf(D, { juntar: o.juntar, logo: x[1], emitido: br(today()) + ' ' + agora.toTimeString().slice(0, 5) }, doc); return doc.save(today() + ' - Quadro de equipes por ' + (o.modo === 'sup' ? 'supervisor' : 'disciplina') + '.pdf'); });
     }).then(function () { done('PDF pronto ✓'); }).catch(function (e) { done('Erro: ' + e.message); });
   }
 
