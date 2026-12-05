@@ -47,7 +47,7 @@
   /* ---------------- API ---------------- */
   function api(action, data, timeoutMs) {
     if (!CFG.API_URL) return Promise.reject(new Error('Aplicativo ainda sem servidor configurado'));
-    var body = Object.assign({ action: action, key: S.key }, data || {});
+    var body = Object.assign({ action: action, key: S.key }, SUP_APP && S.sup ? { sup: S.sup.token } : {}, data || {});
     var ctl = ('AbortController' in window) ? new AbortController() : null;
     var t = setTimeout(function () { ctl && ctl.abort(); }, timeoutMs || 60000);
     return fetch(CFG.API_URL, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: ctl && ctl.signal, redirect: 'follow' })
@@ -71,7 +71,7 @@
   function refreshBoot() {
     if (!navigator.onLine || !CFG.API_URL || !S.key) return Promise.resolve(false);
     var bv = S.boot && S.boot.v && S.boot.me === (S.me ? S.me.nome : '') ? S.boot.v : '';
-    return api('bootstrap', { enc: S.me ? S.me.nome : '', refV: S.refs ? S.refs.v : '', bootV: bv }, 30000).then(function (b) {
+    return api('bootstrap', { enc: S.me ? S.me.nome : '', refV: S.refs ? S.refs.v : '', bootV: bv, punchTodos: !!(S.me && (S.me.colab || S.me.sup)) }, 30000).then(function (b) {
       S.lastBoot = Date.now();
       if (b.same) { S.online = true; return true; } // nada mudou: não baixa de novo
       b.me = S.me ? S.me.nome : '';
@@ -79,7 +79,7 @@
       delete b.refs;
       S.boot = b; S.online = true;
       return DB.put('kv', 'boot', b).then(function () { return migraRenomes(b.renomes); }).then(function () { return aplicaMovidos(b.movidos); }).then(function () { return aplicaExcluidos(b.excluidos); }).then(function () { return aplicaHeTodos(); }).then(function () { return applyLocalTeamOps(); }).then(function () { return true; });
-    }).catch(function (e) { if (e.auth) { S.key = ''; DB.del('kv', 'key'); render(); } return false; });
+    }).catch(function (e) { if (e.auth) { if (SUP_APP) { S.sup = null; DB.del('kv', 'supAuth'); } else { S.key = ''; DB.del('kv', 'key'); } render(); } return false; });
   }
   // RDA que a administração excluiu: no celular o dia volta como rascunho, com o conteúdo
   function aplicaExcluidos(m) {
@@ -182,8 +182,8 @@
       q.forEach(function (it) {
         chain = chain.then(function () {
           var op = it.value;
-          S.syncStep = op.type === 'team' ? 'mudança de equipe' : op.type === 'he' ? 'hora extra' : op.type === 'punch' ? 'punch list' : op.type === 'cabo' ? 'lançamento de cabo' : ''; setPill();
-          var job = op.type === 'team' ? api('teamChange', { enc: op.enc, changes: op.changes }) : op.type === 'he' ? sendHe(op.heId) : op.type === 'punch' ? sendPunch(op) : op.type === 'cabo' ? sendCabo(op) : sendRda(op.draftId);
+          S.syncStep = op.type === 'team' ? 'mudança de equipe' : op.type === 'he' ? 'hora extra' : op.type === 'punch' ? 'punch list' : op.type === 'cabo' ? 'lançamento de cabo' : op.type === 'form' ? 'formulário' : ''; setPill();
+          var job = op.type === 'team' ? api('teamChange', { enc: op.enc, changes: op.changes }) : op.type === 'he' ? sendHe(op.heId) : op.type === 'punch' ? sendPunch(op) : op.type === 'cabo' ? sendCabo(op) : op.type === 'form' ? sendForm(op) : sendRda(op.draftId);
           return job.then(function () { S.qtdEnviada = (S.qtdEnviada || 0) + 1; return DB.del('queue', it.key); })
             .catch(function (e) { if (!erro1) erro1 = e; if (!navigator.onLine) throw e; }); // segue para o próximo item
         });
@@ -381,16 +381,22 @@
   setInterval(function () { if (navigator.onLine) sync(); }, 90000);
   document.getElementById('syncpill').onclick = function () { if (navigator.onLine) { toast('Sincronizando…'); sync().then(function () { toast(S.pending ? 'Ainda há ' + S.pending + ' item(ns) na fila' : 'Tudo enviado ✓'); }); } else toast('Sem internet. Os dados ficam guardados no celular.'); };
 
-  var ADMIN_APP = /admin\.html$/.test(location.pathname);
+  var ADMIN_APP = /admin\.html$/.test(location.pathname), SUP_APP = /supervisor\.html$/.test(location.pathname);
   /* ---------------- telas ---------------- */
   function render() {
     closeSheet();
     if (ADMIN_APP && location.hash !== '#admin') { location.replace('#admin'); return; }
     if (location.hash === '#admin') { if (window.RDA_ADMIN) return window.RDA_ADMIN.render($app); }
+    if (SUP_APP) {
+      if (!S.sup) return renderSupLogin();
+      if (!S.boot) return renderLoading();
+      if (!S.me || !S.view || S.view === 'sup') return renderSup();
+    }
     if (!S.key) return renderKey();
     if (!S.boot) return renderLoading();
     if (S.view === 'forms') return renderForms();
     if (S.view === 'cabos' && S.colab) return renderCabos();
+    if (S.colab && (S.view === 'colab' || (S.me && S.me.colab && !S.view))) return renderColab();
     if (!S.me) return renderPick();
     if (S.view === 'he') return renderHe();
     if (S.view === 'heform') return renderHeForm();
@@ -422,8 +428,8 @@
 
   function renderPick() {
     var list = S.boot.encarregados.slice().sort(function (a, b) { return a.nome.localeCompare(b.nome); });
-    var fcab = (S.boot.formularios && S.boot.formularios.cabos) || [];
-    $app.innerHTML = (fcab.length ? '<button id="goforms" class="hebig" style="background:linear-gradient(135deg,#00695c,#26a69a);box-shadow:0 4px 14px #00695c55"><span class="ic">📝</span><span class="tx"><b>FORMULÁRIOS DE CAMPO</b><small>Lançamento de cabos</small></span><span class="go">›</span></button>' : '') +
+    var fdisp = FORMS.filter(function (f) { return formLista(f[0]).length; });
+    $app.innerHTML = (fdisp.length ? '<button id="goforms" class="hebig" style="background:linear-gradient(135deg,#00695c,#26a69a);box-shadow:0 4px 14px #00695c55"><span class="ic">📝</span><span class="tx"><b>FORMULÁRIOS DE CAMPO</b><small>' + fdisp.map(function (f) { return f[2]; }).join(' · ') + '</small></span><span class="go">›</span></button>' : '') +
       '<h1>Quem é você?</h1><div class="search"><input id="q" placeholder="Procure seu nome"></div><div class="namelist" id="nl"></div>';
     var gf = document.getElementById('goforms'); if (gf) gf.onclick = function () { S.view = 'forms'; render(); window.scrollTo(0, 0); };
     function draw(f) {
@@ -1194,7 +1200,7 @@
     var d = S.draft; d.armacao = d.armacao || [];
     if (!d.armacao.length) d.armacao.push({ uid: uid(), arm: true, area: '', areaCod: '', posicao: '', qtd: '', bitola: '', comp: '', peso: '', pesoManual: false, projetos: [], projeto: '' });
     d.armacao.forEach(function (x) { x.projeto = (x.projetos || []).map(projRev).join(' / '); });
-    var h = '<div class="rdahead"><div class="num">MONTAGEM DE ARMAÇÃO</div><div class="who">' + esc(S.me.nome) + '</div><div class="meta">' + br(d.date) + ' · ' + esc(d.numero) + ' · Supervisor: ' + esc(d.supervisor) + '</div></div>' +
+    var h = '<div class="rdahead"><div class="num">MONTAGEM DE ARMAÇÃO</div><div class="who">' + esc(S.me.nome) + '</div><div class="meta">' + br(d.date) + ' · ' + esc(d.numero) + (S.me.colab ? ' · <span id="stbadge">' + stateLabel(d) + '</span>' : ' · Supervisor: ' + esc(d.supervisor)) + '</div></div>' +
       '<p class="small muted" style="margin:0 0 10px">Comprimento em <b>centímetros</b> (ex.: 230 = 2,30 m). O peso é calculado pela bitola; se precisar, corrija.</p>';
     d.armacao.forEach(function (x, i) {
       h += '<div class="ativ" data-x="' + x.uid + '"><div class="ah"><b>Linha ' + (i + 1) + '</b><span><button class="btn sm ghost" data-dup="' + x.uid + '">Duplicar</button> <button class="btn sm danger" data-delx="' + x.uid + '">Excluir</button></span></div>' +
@@ -1208,10 +1214,10 @@
     });
     h += '<button class="btn ghost block" id="addx">＋ Adicionar linha</button>' +
       '<div class="card" style="margin-top:12px"><b>Total: <span id="armtot">' + fmtN(armTotal(d)) + '</span> kg</b> · ' + armLinhas(d).length + ' linha(s)</div>' +
-      '<div class="bottombar"><button class="btn ghost" id="armvolta">‹ Voltar ao RDA</button></div>';
+      (S.me.colab ? formBar() : '<div class="bottombar"><button class="btn ghost" id="armvolta">‹ Voltar ao RDA</button></div>');
     $app.innerHTML = h;
     var achar = function (u) { return d.armacao.filter(function (x) { return x.uid === u; })[0]; };
-    document.getElementById('armvolta').onclick = function () { save(true); S.view = null; render(); window.scrollTo(0, 0); };
+    if (S.me.colab) formBind(); else document.getElementById('armvolta').onclick = function () { save(true); S.view = null; render(); window.scrollTo(0, 0); };
     document.getElementById('addx').onclick = function () {
       var ant = d.armacao[d.armacao.length - 1] || {};
       d.armacao.push({ uid: uid(), arm: true, area: ant.area || '', areaCod: ant.areaCod || '', posicao: '', qtd: '', bitola: '', comp: '', peso: '', pesoManual: false, projetos: (ant.projetos || []).slice(), projeto: '' });
@@ -1312,8 +1318,9 @@
     var nomes = {}; (d.team || []).forEach(function (t) { if (t.nome && stInfo(t.status).w) nomes[t.nome] = 1; });
     d.juntas.forEach(function (x) { if (x.soldador) nomes[x.soldador] = 1; });
     (d.suportes || []).forEach(function (x) { if (x.soldador) nomes[x.soldador] = 1; });
+    if (S.me.colab) (S.boot.efetivo || []).forEach(function (p) { if (/SOLDADOR/i.test(p.funcao || '')) nomes[p.nome] = 1; });
     var lista = Object.keys(nomes).sort();
-    var h = '<div class="rdahead"><div class="num">🔥 SOLDA DE JUNTAS E SUPORTES</div><div class="who">' + esc(S.me.nome) + '</div><div class="meta">' + br(d.date) + ' · ' + esc(d.numero) + '</div></div>' +
+    var h = '<div class="rdahead"><div class="num">🔥 SOLDA DE JUNTAS E SUPORTES</div><div class="who">' + esc(S.me.nome) + '</div><div class="meta">' + br(d.date) + ' · ' + esc(d.numero) + (S.me.colab ? ' · <span id="stbadge">' + stateLabel(d) + '</span>' : '') + '</div></div>' +
       '<p class="small muted" style="margin:0 0 10px">Busque o isométrico, marque as juntas feitas hoje e informe a situação e o soldador de cada uma. Projeto, folha, linha e diâmetro entram sozinhos. Os suportes ficam mais abaixo.</p>';
     if (!grupos.length) h += '<div class="card"><p class="empty" style="margin:0">Nenhuma junta lançada hoje.</p></div>';
     grupos.forEach(function (g) {
@@ -1324,8 +1331,8 @@
         h += '<div class="ativ" data-ju="' + j.uid + '" style="margin-top:10px"><div class="ah"><b style="font-size:18px">Junta ' + esc(j.junta) + '</b><button class="btn sm danger" data-jdel="' + j.uid + '">Excluir</button></div>' +
           '<div class="seg" style="display:flex;gap:6px;margin:6px 0">' + SIT_J.map(function (s) { var on = j.sit === s[0]; return '<button class="btn sm' + (on ? '' : ' ghost') + '" data-jsit="' + s[0] + '" style="flex:1;' + (on ? 'background:' + s[2] + ';border-color:' + s[2] + ';color:#fff' : '') + '">' + s[1] + '</button>'; }).join('') + '</div>' +
           '<label class="f" style="margin-top:4px">Soldador</label><select data-jsold><option value="">– escolha –</option>' + lista.map(function (n) { return '<option' + (j.soldador === n ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '<option value="__outro">Outro (digitar)…</option></select>' +
-          '<div class="photos" style="margin-top:8px">' + (j.fotos || []).map(function (pid) { return '<div class="ph" data-pid="' + pid + '"><img alt=""><button data-jdelph="' + pid + '">✕</button></div>'; }).join('') +
-          '<label class="add"><i>📷</i>Foto<input type="file" accept="image/*" capture="environment" class="hidden" data-jcam="' + j.uid + '"></label><label class="add"><i>🖼</i>Galeria<input type="file" accept="image/*" multiple class="hidden" data-jgal="' + j.uid + '"></label></div></div>';
+          (S.me.colab ? '' : '<div class="photos" style="margin-top:8px">' + (j.fotos || []).map(function (pid) { return '<div class="ph" data-pid="' + pid + '"><img alt=""><button data-jdelph="' + pid + '">✕</button></div>'; }).join('') +
+          '<label class="add"><i>📷</i>Foto<input type="file" accept="image/*" capture="environment" class="hidden" data-jcam="' + j.uid + '"></label><label class="add"><i>🖼</i>Galeria<input type="file" accept="image/*" multiple class="hidden" data-jgal="' + j.uid + '"></label></div>') + '</div>';
       });
       h += '</div>';
     });
@@ -1341,10 +1348,10 @@
         '<label class="f" style="margin-top:4px">Soldador</label><select data-ssold><option value="">– escolha –</option>' + lista.map(function (n) { return '<option' + (x.soldador === n ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + (x.soldador && lista.indexOf(x.soldador) < 0 ? '<option selected>' + esc(x.soldador) + '</option>' : '') + '<option value="__outro">Outro (digitar)…</option></select></div>';
     });
     h += '<button class="btn block" id="sadd" style="margin-top:8px;background:#5d4037;border-color:#5d4037">🔩 Buscar e marcar suportes</button>' +
-      '<div class="bottombar"><button class="btn ghost" id="jvolta">‹ Voltar ao RDA</button></div>';
+      (S.me.colab ? formBar() : '<div class="bottombar"><button class="btn ghost" id="jvolta">‹ Voltar ao RDA</button></div>');
     $app.innerHTML = h;
     var achar = function (u) { return d.juntas.filter(function (x) { return x.uid === u; })[0]; };
-    document.getElementById('jvolta').onclick = function () { save(true); S.view = null; render(); window.scrollTo(0, 0); };
+    if (S.me.colab) formBind(); else document.getElementById('jvolta').onclick = function () { save(true); S.view = null; render(); window.scrollTo(0, 0); };
     document.getElementById('jadd').onclick = function () { junBusca(); };
     document.getElementById('sadd').onclick = function () { supBusca(); };
     var acharS = function (u) { return d.suportes.filter(function (x) { return x.uid === u; })[0]; };
@@ -1598,7 +1605,7 @@
   function renderHe() {
     $app.innerHTML = '<div class="rdahead"><div class="num">HORA EXTRA</div><div class="who">' + esc(S.me.nome) + '</div><div class="meta">Extensão: pedir até as ' + esc(cfg().HE_PRAZO) + ' do dia · Escala (dia não útil): até as ' + esc(cfg().HE_PRAZO) + ' do último dia útil antes</div></div>' +
       '<button class="btn big orange" id="henovo" style="margin-bottom:14px">＋ Novo pedido de hora extra</button><div class="card"><div class="card-h"><h2>Meus pedidos</h2></div><div id="helist"><p class="empty">Carregando…</p></div></div>' +
-      '<div class="bottombar"><button class="btn ghost" id="hevolta">‹ Voltar ao RDA</button></div>';
+      '<div class="bottombar"><button class="btn ghost" id="hevolta">‹ ' + (SUP_APP || S.me.colab ? 'Voltar' : 'Voltar ao RDA') + '</button></div>';
     document.getElementById('hevolta').onclick = function () { S.view = null; render(); };
     document.getElementById('henovo').onclick = function () { S.he = null; S.view = 'heform'; render(); };
     heMerged().then(function (l) {
@@ -1634,6 +1641,8 @@
       var dd = today(); if (nowStr() > dd + ' ' + (cfg().HE_PRAZO || '13:00')) dd = addDays(dd, 1);
       var tp = heTipo(dd), df = heDefaults(dd, tp);
       S.he = { id: 'HE-' + uid(), enc: S.me.nome, curto: S.me.curto, disciplina: S.me.disciplina, supervisor: S.me.supervisor, date: dd, tipo: tp, ini: df.ini, fim: df.fim, turno: 'DIURNO', area: '', motivo: '', sel: {}, declaro: false, assinatura: '', state: 'rascunho' };
+      if (SUP_APP && S.sup) S.he.porSup = S.sup.nome;
+      if (S.me.colab) S.he.porColab = S.me.nome;
     }
     var h = S.he, team = heLista(S.he, myTeam()), prazo = hePrazo(h.date, h.tipo), noPrazo = nowStr() <= prazo || h.state === 'enviado';
     h.sel = h.sel || {}; if (h.pessoas && !Object.keys(h.sel).length) h.pessoas.forEach(function (x) { h.sel[x.chapa] = true; });
@@ -1650,7 +1659,7 @@
       team.map(function (p) { var on = !!h.sel[p.chapa]; return '<label class="person" style="cursor:pointer"><input type="checkbox" data-hs="' + esc(p.chapa) + '"' + (on ? ' checked' : '') + ' style="width:30px;height:30px;min-height:0;flex:0 0 30px"><div class="pinfo"><b>' + esc(p.nome) + '</b><small>' + esc(p.chapa) + ' · ' + esc(p.funcao) + (p.extra ? ' · <b style="color:var(--orange)">adicionado' + (p.de && p.de !== S.me.nome ? ' (equipe de ' + esc(curtoDe(p.de)) + ')' : '') + '</b>' : '') + '</small></div>' + (p.extra ? '<button class="btn sm ghost" data-hx="' + esc(p.chapa) + '" title="Tirar do pedido">✕</button>' : '') + '</label>'; }).join('') +
       '<button class="btn ghost block" id="hadd" style="margin-top:8px">＋ Adicionar pessoa ao pedido</button><p class="small muted" style="margin:6px 0 0">Quem for adicionado aqui entra só neste pedido de hora extra. A equipe do RDA não muda.</p></div>';
     html += '<div class="card"><div class="card-h"><h2>Confirmação</h2></div><label class="chk" style="align-items:flex-start"><input type="checkbox" id="hdecl"' + (h.declaro ? ' checked' : '') + '> <span>Declaro que combinei a hora extra com cada pessoa marcada e que todas concordaram.</span></label>' +
-      '<div class="sigbox" id="hsig" style="margin-top:10px">' + (h.assinatura ? '<img id="hsigimg" alt="">' : '<span class="muted">✍️ Assinatura do encarregado</span>') + '</div></div>';
+      '<div class="sigbox" id="hsig" style="margin-top:10px">' + (h.assinatura ? '<img id="hsigimg" alt="">' : '<span class="muted">✍️ Assinatura ' + (h.porSup ? 'do supervisor' : S.me.colab ? 'de quem preencheu' : 'do encarregado') + '</span>') + '</div></div>';
     html += '<div class="bottombar"><button class="btn ghost" id="hback">‹ Voltar</button><button class="btn orange" id="hsend"' + (!noPrazo && cfg().HE_FORA_PRAZO === 'BLOQUEAR' ? ' disabled' : '') + '>📤 Enviar pedido</button></div>';
     $app.innerHTML = html;
     var keep = function () {
@@ -1708,7 +1717,7 @@
       h.pessoas = ps.map(function (p) { return { chapa: p.chapa, nome: p.nome, funcao: p.funcao, mo: p.mo || '' }; });
       h.equipe = team.filter(function (p) { return !p.extra; }).map(function (p) { return { chapa: p.chapa, nome: p.nome, funcao: p.funcao }; });
       h.pedidoEm = h.pedidoEm && h.state !== 'rascunho' ? h.pedidoEm : nowStr(); h.prazo = prazo; h.noPrazo = h.pedidoEm <= prazo;
-      h.confirmacao = 'Declaração do encarregado'; h.state = 'fila';
+      h.confirmacao = h.porSup ? 'Feito pelo supervisor ' + h.porSup : h.porColab ? 'Formulário de campo – ' + h.porColab : 'Declaração do encarregado'; h.state = 'fila';
       heSaveLocal(h).then(function () { return enqueue({ type: 'he', heId: h.id }); }).then(function () {
         S.view = 'he'; render();
         if (navigator.onLine) sync().then(function () { renderHe(); toast('Pedido enviado ✓ Aguarde a aprovação.'); }); else toast('Sem internet: o pedido fica guardado e vai sozinho.', 3500);
@@ -1716,15 +1725,78 @@
     };
   }
   /* ---------------- 📝 Formulários de campo: 🔌 lançamento de cabos (colaborador, fora do RDA) ---------------- */
+  // formulários de campo independentes: [chave, ícone, nome]
+  var FORMS = [['cabos', '🔌', 'Lançamento de cabos'], ['solda', '🔥', 'Solda de juntas e suportes'], ['arm', '🧱', 'Montagem de armação'], ['punch', '📋', 'Punch list'], ['he', '⏰', 'Escala / hora extra']];
+  function formLista(f) { return ((S.boot && S.boot.formularios && S.boot.formularios[f]) || []); }
+  function formsDe(nome) { return FORMS.filter(function (f) { return formLista(f[0]).indexOf(nome) >= 0; }); }
+  function colabMe() { var n = S.colab; return { nome: n, curto: n.split(' ')[0], disciplina: 'FORMULÁRIO DE CAMPO', cod: 'FOR', supervisor: '', colab: true, solda: true, armacao: true }; }
   function renderForms() {
-    var l = ((S.boot && S.boot.formularios && S.boot.formularios.cabos) || []).slice().sort();
-    $app.innerHTML = '<div class="rdahead" style="background:linear-gradient(135deg,#00695c,#26a69a)"><div class="num">📝 FORMULÁRIOS DE CAMPO</div><div class="meta">🔌 Lançamento de cabos · lista de cabos ALM-D-LB-3000-FDS-E-0001</div></div>' +
-      '<h1 style="margin-top:6px">Quem vai preencher?</h1><div class="namelist">' + (l.map(function (n) { return '<button data-fc="' + esc(n) + '"><span><b>' + esc(n) + '</b><small>Lançamento de cabos</small></span><span class="tag">🔌</span></button>'; }).join('') || '<p class="empty">Nenhum colaborador liberado. Peça para a administração liberar.</p>') + '</div>' +
+    var nomes = {}; FORMS.forEach(function (f) { formLista(f[0]).forEach(function (n) { nomes[n] = 1; }); });
+    var l = Object.keys(nomes).sort();
+    $app.innerHTML = '<div class="rdahead" style="background:linear-gradient(135deg,#00695c,#26a69a)"><div class="num">📝 FORMULÁRIOS DE CAMPO</div><div class="meta">Para quem preenche fora do RDA. Os lançamentos ficam no seu nome.</div></div>' +
+      '<h1 style="margin-top:6px">Quem vai preencher?</h1><div class="namelist">' + (l.map(function (n) { return '<button data-fc="' + esc(n) + '"><span><b>' + esc(n) + '</b><small>' + formsDe(n).map(function (f) { return f[1] + ' ' + f[2]; }).join(' · ') + '</small></span><span class="tag">📝</span></button>'; }).join('') || '<p class="empty">Nenhum colaborador liberado. Peça para a administração liberar.</p>') + '</div>' +
       '<div class="bottombar"><button class="btn ghost" id="fvolta">‹ Voltar</button></div>';
     document.getElementById('fvolta').onclick = function () { S.view = null; render(); window.scrollTo(0, 0); };
     [].forEach.call(document.querySelectorAll('[data-fc]'), function (b) {
-      b.onclick = function () { S.colab = b.dataset.fc; DB.put('kv', 'colab', S.colab); S.view = 'cabos'; S.cabD = null; render(); window.scrollTo(0, 0); };
+      b.onclick = function () { S.colab = b.dataset.fc; DB.put('kv', 'colab', S.colab); S.me = null; S.draft = null; S.view = 'colab'; S.cabD = null; render(); window.scrollTo(0, 0); };
     });
+  }
+  // início do colaborador: os formulários liberados para ele
+  function renderColab() {
+    S.me = null; S.draft = null;
+    var fs = formsDe(S.colab);
+    if (fs.length === 1 && !S.colabVisto) { S.colabVisto = 1; return abreForm(fs[0][0]); } // só um formulário: abre direto
+    $app.innerHTML = '<div class="rdahead" style="background:linear-gradient(135deg,#00695c,#26a69a)"><div class="num">📝 FORMULÁRIOS DE CAMPO</div><div class="who">' + esc(S.colab) + '</div><div class="meta">Os lançamentos ficam no seu nome</div></div>' +
+      (fs.length ? fs.map(function (f) { return '<button class="hebig" data-fo="' + f[0] + '" style="background:#fff;color:var(--navy);border:1px solid #dfe4ee;box-shadow:none;margin-bottom:10px"><span class="ic">' + f[1] + '</span><span class="tx"><b>' + esc(f[2]) + '</b></span><span class="go">›</span></button>'; }).join('') : '<div class="card"><p class="empty" style="margin:0">Nenhum formulário liberado para você.</p></div>') +
+      '<div class="bottombar"><button class="btn ghost" id="fctroca">‹ Trocar o nome</button></div>';
+    document.getElementById('fctroca').onclick = function () { S.colab = null; DB.del('kv', 'colab'); S.view = 'forms'; render(); };
+    [].forEach.call(document.querySelectorAll('[data-fo]'), function (b) { b.onclick = function () { abreForm(b.dataset.fo); }; });
+  }
+  function abreForm(f) {
+    if (f === 'cabos') { S.view = 'cabos'; S.cabD = null; render(); window.scrollTo(0, 0); return; }
+    S.me = colabMe();
+    if (f === 'punch' || f === 'he') {
+      S.view = f; render(); window.scrollTo(0, 0);
+      refreshBoot().then(function (ok) { if (ok && S.view === f && document.getElementById('sheet').classList.contains('hidden')) render(); });
+      return;
+    }
+    var b = sheet('<h3>' + (f === 'solda' ? '🔥 Solda de juntas e suportes' : '🧱 Montagem de armação') + '</h3><label class="f">Data do serviço</label><input type="date" id="fdt" max="' + today() + '" value="' + today() + '"><button class="btn block orange" id="fdok" style="margin-top:12px">Abrir</button>');
+    b.querySelector('#fdok').onclick = function () {
+      var dd = b.querySelector('#fdt').value || today(), id = 'FORM|' + S.colab + '|' + dd + '|' + f;
+      DB.get('drafts', id).then(function (d) {
+        S.draft = d || { id: id, form: f, date: dd, enc: S.colab, numero: 'FORMULÁRIO', supervisor: '', team: [], juntas: [], suportes: [], armacao: [], state: 'rascunho' };
+        closeSheet(); S.view = f; render(); window.scrollTo(0, 0);
+      });
+    };
+  }
+  // envia a solda/armação do formulário de campo
+  function formEnviar() {
+    var d = S.draft; save(true);
+    var n = d.form === 'solda' ? (d.juntas || []).filter(function (x) { return x.junta; }).length + (d.suportes || []).filter(function (x) { return x.tag; }).length : armLinhas(d).length;
+    if (!n) return toast('Nada lançado ainda', 3000);
+    if (d.form === 'solda' && (d.juntas || []).some(function (x) { return x.junta && !x.sit; })) return toast('Informe a situação de todas as juntas', 3500);
+    if (d.form === 'solda' && (d.suportes || []).some(function (x) { return x.tag && !x.sit; })) return toast('Informe a situação de todos os suportes', 3500);
+    d.state = 'fila';
+    DB.put('drafts', d.id, d).then(function () { return enqueue({ type: 'form', draftId: d.id }); }).then(function () {
+      toast(navigator.onLine ? 'Enviando…' : 'Sem internet: fica guardado e vai sozinho.', 3000);
+      S.view = null; render(); if (navigator.onLine) sync().then(function () { toast('Formulário enviado ✓', 2500); });
+    });
+  }
+  function sendForm(op) {
+    return DB.get('drafts', op.draftId).then(function (d) {
+      if (!d) return;
+      return api('formEnvio', { colab: d.enc, tipo: d.form, date: d.date, juntas: (d.juntas || []).map(function (x) { return { area: x.area, doc: x.doc, rev: x.rev, fl: x.fl, linha: x.linha, diam: x.diam, junta: x.junta, sit: x.sit, soldador: x.soldador }; }), suportes: d.suportes || [], armacao: armLinhas(d) })
+        .then(function () { d.state = 'enviado'; d.sentSig = sigRda(d); d.enviadoEm = nowStr(); return DB.put('drafts', d.id, d); });
+    });
+  }
+  function formBar() {
+    var d = S.draft;
+    return '<div class="bottombar"><button class="btn ghost" id="fbvolta">‹ Voltar</button><button class="btn orange" id="fbenv">📤 ' + (d.state === 'enviado' ? 'Enviado ✓ · reenviar' : d.state === 'fila' ? 'Aguardando internet' : 'Enviar') + '</button></div>';
+  }
+  function formBind() {
+    var v = document.getElementById('fbvolta'); if (!v) return;
+    v.onclick = function () { save(true); S.view = null; render(); window.scrollTo(0, 0); };
+    document.getElementById('fbenv').onclick = formEnviar;
   }
   // mesma regra do servidor: junta os lançamentos (o último vale; "desfazer" apaga)
   function caboApply(st, g) {
@@ -1755,7 +1827,7 @@
       $app.innerHTML = '<div class="card"><p class="empty" style="margin:0">Carregando a lista de cabos…</p></div>';
       cabosLoad(false).then(function () { if (S.view === 'cabos') renderCabos(); }).catch(function (e) {
         $app.innerHTML = '<div class="card"><p class="empty">' + esc(e.message) + '</p></div><div class="bottombar"><button class="btn ghost" id="cvolta">‹ Voltar</button></div>';
-        document.getElementById('cvolta').onclick = function () { S.view = 'forms'; render(); };
+        document.getElementById('cvolta').onclick = function () { S.view = 'colab'; render(); };
       });
       return;
     }
@@ -1773,7 +1845,7 @@
       '<div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">' + chip('fl', 'Falta lançar (' + n.fl + ')') + chip('lan', 'Lançados (' + n.lan + ')') + chip('lig', 'Ligados (' + n.lig + ')') + chip('ff', 'Falta fornec. (' + n.ff + ')') + chip('todos', 'Todos') + '</div>' +
       '<select id="cfl" style="margin-bottom:8px"><option value="">Todas as folhas</option>' + fls.map(function (f) { return '<option' + (S.cf.fl === f ? ' selected' : '') + '>' + esc(f) + '</option>'; }).join('') + '</select>' +
       '<div class="search"><input id="cq" placeholder="Procure o cabo, DE ou PARA" value="' + esc(S.cf.q) + '"></div><div id="clist"></div>' +
-      '<div class="bottombar"><button class="btn ghost" id="cvolta">‹ Sair</button><button class="btn ghost" id="catu">🔄 Atualizar</button></div>';
+      '<div class="bottombar"><button class="btn ghost" id="cvolta">‹ Voltar</button><button class="btn ghost" id="catu">🔄 Atualizar</button></div>';
     $app.innerHTML = h;
     var lista = function () {
       var nq2 = norm(S.cf.q);
@@ -1793,7 +1865,7 @@
     document.getElementById('cq').oninput = function () { S.cf.q = this.value; lista(); };
     document.getElementById('cfl').onchange = function () { S.cf.fl = this.value; renderCabos(); };
     [].forEach.call(document.querySelectorAll('[data-cst]'), function (b) { b.onclick = function () { S.cf.st = b.dataset.cst; renderCabos(); }; });
-    document.getElementById('cvolta').onclick = function () { S.view = null; S.colab = null; S.cabD = null; DB.del('kv', 'colab'); render(); window.scrollTo(0, 0); };
+    document.getElementById('cvolta').onclick = function () { S.view = 'colab'; S.cabD = null; render(); window.scrollTo(0, 0); };
     document.getElementById('catu').onclick = function () { toast('Atualizando…', 1500); (navigator.onLine ? sync() : Promise.resolve()).then(function () { return cabosLoad(true); }).then(function () { if (S.view === 'cabos') renderCabos(); toast('Lista atualizada ✓', 2000); }).catch(function (e) { toast(e.message, 4000); }); };
     document.getElementById('cpdf').onclick = cabosPdf;
     if (!S.cabFresh && navigator.onLine) { S.cabFresh = 1; cabosLoad(true).then(function () { if (S.view === 'cabos' && document.getElementById('sheet').classList.contains('hidden')) { var y = window.scrollY; renderCabos(); window.scrollTo(0, y); } }).catch(function () { }); }
@@ -1898,7 +1970,7 @@
         return S.pf.st === 'todos' || (S.pf.st === 'pend' ? (s === 'pend' || s === 'reprov') : S.pf.st === 'aguard' ? (s === 'aguard' || s === 'fila') : s === S.pf.st);
       });
       var chip = function (k, t) { return '<button class="btn sm' + (S.pf.st === k ? '' : ' ghost') + '" data-pst="' + k + '">' + t + '</button>'; };
-      var h = '<div class="rdahead"><div class="num">📋 PUNCH LIST</div><div class="who">' + esc(S.me.nome) + '</div><div class="meta">Itens da disciplina ' + esc(S.me.disciplina || '') + ' · ' + punchResumo() + '</div></div>' +
+      var h = '<div class="rdahead"><div class="num">📋 PUNCH LIST</div><div class="who">' + esc(S.me.nome) + '</div><div class="meta">' + (S.me.colab || S.me.sup ? 'Punch list completa' : 'Itens da disciplina ' + esc(S.me.disciplina || '')) + ' · ' + punchResumo() + '</div></div>' +
         '<div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">' + chip('pend', 'Pendentes') + chip('aguard', 'Aguardando') + chip('ok', 'Concluídos') + chip('todos', 'Todos') + '</div>' +
         '<select id="parea" style="margin-bottom:10px"><option value="">Todas as áreas</option>' + Object.keys(areas).sort().map(function (a) { return '<option' + (S.pf.area === a ? ' selected' : '') + '>' + esc(a) + '</option>'; }).join('') + '</select>';
       if (!vis.length) h += '<div class="card"><p class="empty" style="margin:0">Nenhum item aqui.</p></div>';
@@ -1909,7 +1981,7 @@
           '<div style="margin:4px 0;font-size:15px">' + esc(x.desc) + '</div><div class="small muted">' + esc([x.area, x.local, x.tag].filter(String).join(' · ')) + (x.fim ? ' · término ' + br(x.fim) : '') + '</div>' +
           '<div style="height:8px;background:#e3e7ef;border-radius:6px;margin-top:8px;overflow:hidden"><div style="height:100%;width:' + pc + '%;background:' + (pc >= 100 ? '#1e8e3e' : '#ff7a00') + '"></div></div><div class="small" style="text-align:right">' + pc + '%</div></button>';
       });
-      h += '<div class="bottombar"><button class="btn ghost" id="pvolta">‹ Voltar ao RDA</button></div>';
+      h += '<div class="bottombar"><button class="btn ghost" id="pvolta">‹ ' + (S.me.colab || S.me.sup ? 'Voltar' : 'Voltar ao RDA') + '</button></div>';
       $app.innerHTML = h;
       document.getElementById('pvolta').onclick = function () { S.view = null; render(); window.scrollTo(0, 0); };
       document.getElementById('parea').onchange = function () { S.pf.area = this.value; renderPunch(); };
@@ -1997,6 +2069,116 @@
     });
   }
 
+
+
+  /* ---------------- 👔 página do supervisor ---------------- */
+  function renderSupLogin() {
+    $app.innerHTML = '<h1>👔 Acompanhamento do supervisor</h1><div class="card"><label class="f">Usuário</label><input id="sul" autocapitalize="none" autocomplete="username"><label class="f">Senha</label><input id="sus" type="password" autocomplete="current-password"><button class="btn big" id="sugo" style="margin-top:12px">Entrar</button><p class="small muted">O usuário e a senha são criados pela administração (planejamento).</p></div>';
+    document.getElementById('sugo').onclick = function () {
+      var bt = this, l = document.getElementById('sul').value.trim(), sn = document.getElementById('sus').value;
+      if (!l || !sn || bt.disabled) return; bt.disabled = true; bt.textContent = 'Entrando…';
+      api('sup_login', { login: l, senha: sn }).then(function (r) {
+        S.sup = { token: r.token, nome: r.nome, login: r.login }; S.key = 'SUP';
+        return DB.put('kv', 'supAuth', S.sup).then(function () { return refreshBoot(); }).then(function () { return supLoad(); });
+      }).then(function () { S.view = null; render(); }).catch(function (e) { bt.disabled = false; bt.textContent = 'Entrar'; toast(e.message, 4000); });
+    };
+  }
+  function supLoad() {
+    if (!navigator.onLine) return Promise.resolve(S.supD);
+    return api('sup_dados', {}, 60000).then(function (d) { S.supD = d; return DB.put('kv', 'supD', d).then(function () { return d; }); })
+      .catch(function (e) { if (e.auth) { S.sup = null; DB.del('kv', 'supAuth'); render(); } else toast(e.message, 4000); return S.supD; });
+  }
+  function supCurto(n) { var e = ((S.supD && S.supD.encarregados) || []).filter(function (x) { return x.nome === n; })[0]; return e ? (e.curto || e.nome) : n; }
+  function renderSup() {
+    S.me = null; S.draft = null; S.st = S.st || 'eq';
+    var D = S.supD;
+    if (!D) { $app.innerHTML = '<div class="card"><p class="empty" style="margin:0">Carregando…</p></div>'; supLoad().then(function (d) { if (d) renderSup(); }); return; }
+    var tabs = [['eq', '👥 Equipes'], ['rda', '📄 RDAs'], ['he', '⏰ Escalas'], ['fo', '📝 Formulários'], ['pu', '📋 Punch']];
+    var h = '<div class="rdahead"><div class="num">👔 SUPERVISOR</div><div class="who">' + esc(D.nome) + '</div><div class="meta">' + D.encarregados.length + ' encarregado(s) · ' + D.pessoas.length + ' pessoa(s) · últimos 30 dias</div></div>' +
+      '<div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:10px">' + tabs.map(function (t) { return '<button class="btn sm' + (S.st === t[0] ? '' : ' ghost') + '" data-stab="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div><div id="supc"></div>' +
+      '<div class="bottombar"><button class="btn ghost" id="supsai">Sair</button><button class="btn ghost" id="supatu">🔄 Atualizar</button></div>';
+    $app.innerHTML = h;
+    [].forEach.call(document.querySelectorAll('[data-stab]'), function (b) { b.onclick = function () { S.st = b.dataset.stab; renderSup(); window.scrollTo(0, 0); }; });
+    document.getElementById('supsai').onclick = function () { if (!confirm('Sair da conta de supervisor?')) return; S.sup = null; S.supD = null; DB.del('kv', 'supAuth'); DB.del('kv', 'supD'); render(); };
+    document.getElementById('supatu').onclick = function () { toast('Atualizando…', 1500); supLoad().then(function () { renderSup(); toast('Atualizado ✓', 1500); }); };
+    var c = document.getElementById('supc'), x = '';
+    var ultRda = {}; D.rdas.forEach(function (r) { if (!ultRda[r.enc] || r.date > ultRda[r.enc]) ultRda[r.enc] = r.date; });
+    if (S.st === 'eq') {
+      D.encarregados.forEach(function (e) {
+        var ps = D.pessoas.filter(function (p) { return p.enc === e.nome; }).sort(function (a, b) { return a.nome.localeCompare(b.nome); });
+        var aberto = S.supAb && S.supAb[e.nome];
+        x += '<div class="card" style="padding:12px"><button data-ab="' + esc(e.nome) + '" style="all:unset;display:flex;justify-content:space-between;align-items:center;width:100%;cursor:pointer"><span><b style="font-size:17px">' + esc(e.curto || e.nome) + '</b><br><small class="muted">' + esc(e.disciplina) + (ultRda[e.nome] ? ' · último RDA ' + br(ultRda[e.nome]) : ' · sem RDA nos últimos 30 dias') + '</small></span><span style="font-size:22px;font-weight:700;color:var(--navy)">' + ps.length + ' <small style="font-size:13px">pessoa(s) ' + (aberto ? '▲' : '▼') + '</small></span></button>' +
+          (aberto ? '<div style="margin-top:8px">' + (ps.map(function (p) { return '<div class="person"><div class="pinfo"><b>' + esc(p.nome) + '</b><small>' + esc(p.chapa) + ' · ' + esc(p.funcao) + (p.st ? ' · ' + esc(p.st) : '') + '</small></div>' + (D.encarregados.length > 1 ? '<button class="btn sm ghost" data-mv="' + esc(p.chapa) + '">↔ Mudar</button>' : '') + '</div>'; }).join('') || '<p class="empty">Ninguém na equipe</p>') + '</div>' : '') + '</div>';
+      });
+      c.innerHTML = x || '<div class="card"><p class="empty" style="margin:0">Nenhum encarregado ligado a você no cadastro.</p></div>';
+      [].forEach.call(c.querySelectorAll('[data-ab]'), function (b) { b.onclick = function () { S.supAb = S.supAb || {}; S.supAb[b.dataset.ab] = !S.supAb[b.dataset.ab]; var y = window.scrollY; renderSup(); window.scrollTo(0, y); }; });
+      [].forEach.call(c.querySelectorAll('[data-mv]'), function (b) {
+        b.onclick = function () {
+          var p = D.pessoas.filter(function (q) { return q.chapa === b.dataset.mv; })[0]; if (!p) return;
+          var sb = sheet('<h3>Mudar de equipe</h3><p style="margin:0 0 10px"><b>' + esc(p.nome) + '</b><br><small class="muted">Hoje com ' + esc(supCurto(p.enc)) + '</small></p><div class="namelist">' + D.encarregados.filter(function (e) { return e.nome !== p.enc; }).map(function (e) { return '<button data-pa="' + esc(e.nome) + '"><span><b>' + esc(e.curto || e.nome) + '</b><small>' + esc(e.disciplina) + '</small></span></button>'; }).join('') + '</div><button class="btn block ghost" id="mvc" style="margin-top:8px">Cancelar</button>');
+          sb.querySelector('#mvc').onclick = closeSheet;
+          [].forEach.call(sb.querySelectorAll('[data-pa]'), function (q) {
+            q.onclick = function () {
+              if (!navigator.onLine) return toast('Precisa de internet', 3000);
+              toast('Mudando…', 3000);
+              api('sup_mover', { chapa: p.chapa, para: q.dataset.pa }).then(function () { closeSheet(); return supLoad(); }).then(function () { renderSup(); toast(p.nome + ' agora está com ' + supCurto(q.dataset.pa) + ' ✓', 3000); }).catch(function (e) { toast(e.message, 4000); });
+            };
+          });
+        };
+      });
+    } else if (S.st === 'rda') {
+      var l = D.rdas.slice().sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : a.enc.localeCompare(b.enc); });
+      x = l.map(function (r) { return '<div class="rdaline" data-rid="' + esc(r.id) + '"><div class="tx"><b>' + br(r.date) + ' · ' + esc(supCurto(r.enc)) + '</b><small>' + esc(r.numero) + ' · ' + (r.presentes || 0) + '/' + (r.equipe || 0) + ' presentes · ' + (r.atividades || 0) + ' atividade(s)' + (r.paralisacoes ? ' · ' + r.paralisacoes + ' paralisação(ões)' : '') + (r.coment.length ? ' · 💬 ' + r.coment.length : '') + '</small></div><button class="btn sm ghost">Abrir</button></div>'; }).join('');
+      c.innerHTML = '<div class="card">' + (x || '<p class="empty">Nenhum RDA nos últimos 30 dias</p>') + '</div>';
+      [].forEach.call(c.querySelectorAll('[data-rid]'), function (b) { b.onclick = function () { supAbreRda(D.rdas.filter(function (r) { return r.id === b.dataset.rid; })[0]); }; });
+    } else if (S.st === 'he') {
+      x = '<button class="btn big orange" id="supnhe" style="margin-bottom:12px">＋ Fazer escala / hora extra de um encarregado</button>';
+      var cor = { PENDENTE: '#a16207', APROVADO: '#1e8e3e', APROVADA: '#1e8e3e', RECUSADO: '#d93025', RECUSADA: '#d93025', CANCELADO: '#5f6368' };
+      x += '<div class="card">' + (D.he.slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; }).map(function (h) { return '<div class="rdaline"><div class="tx"><b>' + br(h.date) + ' · ' + esc(supCurto(h.enc)) + ' · ' + esc(h.tipo) + '</b><small>' + esc(h.ini) + ' às ' + esc(h.fim) + ' · ' + h.n + ' pessoa(s)' + (h.area ? ' · ' + esc(h.area) : '') + (h.porSup ? ' · feita por ' + esc(h.porSup) : '') + (h.obsAdmin ? ' · Obs: ' + esc(h.obsAdmin) : '') + '<br>' + esc(h.motivo) + '</small><div style="margin-top:4px"><span class="statebadge" style="background:' + (cor[h.status] || '#5f6368') + ';color:#fff">' + esc(h.status) + (h.noPrazo ? '' : ' · fora do prazo') + '</span></div></div></div>'; }).join('') || '<p class="empty">Nenhum pedido nos últimos 30 dias</p>') + '</div>';
+      c.innerHTML = x;
+      document.getElementById('supnhe').onclick = function () {
+        var sb = sheet('<h3>Escala de qual encarregado?</h3><div class="namelist">' + D.encarregados.map(function (e) { return '<button data-he="' + esc(e.nome) + '"><span><b>' + esc(e.curto || e.nome) + '</b><small>' + esc(e.disciplina) + '</small></span></button>'; }).join('') + '</div>');
+        [].forEach.call(sb.querySelectorAll('[data-he]'), function (q) {
+          q.onclick = function () {
+            var e = (S.boot.encarregados || []).filter(function (z) { return z.nome === q.dataset.he; })[0] || { nome: q.dataset.he, curto: supCurto(q.dataset.he), disciplina: '' };
+            closeSheet(); S.me = e; S.he = null; S.view = 'heform'; render(); window.scrollTo(0, 0);
+            refreshBoot();
+          };
+        });
+      };
+    } else if (S.st === 'fo') {
+      x = D.forms.map(function (f) { return '<div class="rdaline"><div class="tx"><b>' + br(f.date) + ' · ' + esc(supCurto(f.enc)) + '</b><small>' + [f.juntas ? '🔥 ' + f.juntas + ' junta(s)' : '', f.suportes ? '🔩 ' + f.suportes + ' suporte(s)' : '', f.armLinhas ? '🧱 armação ' + fmtN(f.armKg) + ' kg (' + f.armLinhas + ' linha(s))' : ''].filter(String).join(' · ') + '</small></div></div>'; }).join('');
+      c.innerHTML = '<div class="card"><div class="card-h"><h2>Formulários enviados</h2></div>' + (x || '<p class="empty">Nada nos últimos 30 dias</p>') + '</div>';
+    } else {
+      c.innerHTML = '<div class="card"><p style="margin-top:0">Lista completa do punch list. Você pode dar baixa nos itens; a baixa vai para verificação da administração.</p><button class="btn big orange" id="suppu">📋 Abrir o punch list</button></div>';
+      document.getElementById('suppu').onclick = function () {
+        S.me = { nome: S.sup.nome, curto: S.sup.nome.split(' ')[0], disciplina: 'SUPERVISÃO', sup: true }; S.view = 'punch'; render();
+        refreshBoot().then(function (ok) { if (ok && S.view === 'punch' && document.getElementById('sheet').classList.contains('hidden')) render(); });
+      };
+    }
+  }
+  function supAbreRda(r) {
+    if (!r) return;
+    var b = sheet('<h3>' + esc(r.numero) + '</h3><p style="margin:0 0 8px">' + br(r.date) + ' · ' + esc(supCurto(r.enc)) + '</p>' +
+      (r.coment.length ? '<div class="card" style="padding:10px">' + r.coment.map(function (k) { return '<p class="small" style="margin:0 0 6px"><b>' + esc(k.por) + '</b> · ' + esc(k.em) + '<br>' + esc(k.t) + '</p>'; }).join('') + '</div>' : '') +
+      '<button class="btn block" id="srpdf">📄 Ver o RDA (PDF)</button><label class="f">Comentário para o encarregado</label><textarea id="srtx" placeholder="Ex.: faltou a foto da atividade 2"></textarea><button class="btn block orange" id="srcom" style="margin-top:8px">💬 Enviar comentário</button><button class="btn block ghost" id="srfe" style="margin-top:8px">Fechar</button>');
+    b.querySelector('#srfe').onclick = closeSheet;
+    b.querySelector('#srcom').onclick = function () {
+      var t = b.querySelector('#srtx').value.trim(); if (!t) return toast('Escreva o comentário', 2500);
+      if (!navigator.onLine) return toast('Precisa de internet', 3000);
+      api('sup_comentar', { id: r.id, texto: t }).then(function () { closeSheet(); toast('Comentário enviado ✓ (o encarregado recebe um aviso)', 3500); return supLoad(); }).then(function () { renderSup(); }).catch(function (e) { toast(e.message, 4000); });
+    };
+    b.querySelector('#srpdf').onclick = function () {
+      if (!navigator.onLine) return toast('Precisa de internet', 3000);
+      toast('Montando o PDF…', 10000);
+      Promise.all([api('sup_rda', { id: r.id }, 120000), carregaJs('pdf-lib.min.js').then(function () { return carregaJs('pdfa.js'); }).then(function () {
+        return fetch('logo.jpg').then(function (x) { return x.blob(); }).then(function (bl) { return new Promise(function (res) { var f = new FileReader(); f.onload = function () { res(f.result); }; f.onerror = function () { res(''); }; f.readAsDataURL(bl); }); }).catch(function () { return ''; });
+      })]).then(function (z) {
+        var j = z[0];
+        return window.newPdfDoc().then(function (doc) { window.buildRdaPdf(j.rda, { logo: z[1], assinatura: j.assinatura, fotos: [] }, doc); return doc.save(j.rda.date + ' - ' + j.rda.numero + '.pdf'); });
+      }).then(function () { toast('PDF pronto ✓', 2500); }).catch(function (e) { toast('Erro: ' + e.message, 5000); });
+    };
+  }
 
   /* ---------------- avisos, notificações, ajuda, instalação ---------------- */
   function folgaHoje(enc, d) { return ((S.boot && S.boot.folgas) || []).filter(function (f) { return f.enc === enc && d >= f.ini && d <= f.fim; })[0] || null; }
@@ -2096,6 +2278,7 @@
     ['📲', 'Instale no celular', 'Deixe o RDA com ícone na tela, como um aplicativo. No iPhone isso é necessário para as notificações.<br><button class="btn block" id="tinst" style="margin-top:10px">Instalar no celular</button>']
   ];
   function tour(force) {
+    if ((SUP_APP || !S.me || S.me.colab) && !force) return Promise.resolve();
     return DB.get('kv', 'tour1').then(function (v) {
       if (v && !force) return;
       var i = 0;
@@ -2125,7 +2308,15 @@
     setPill();
     Promise.all([DB.get('kv', 'key'), DB.get('kv', 'boot'), DB.get('kv', 'me'), DB.get('kv', 'refs'), DB.get('kv', 'colab')]).then(function (r) {
       S.key = r[0] || ''; S.boot = r[1] || null; S.refs = r[3] || null;
-      if (r[4] && !r[2]) { S.colab = r[4]; S.view = 'cabos'; } // colaborador do formulário de campo: abre direto na lista de cabos
+      if (SUP_APP) {
+        DB.get('kv', 'supAuth').then(function (a) {
+          S.sup = a || null; S.key = S.sup ? 'SUP' : ''; S.me = null; S.view = null;
+          var sb = document.getElementById('topsub'); if (sb) sb.textContent = 'Supervisor';
+          DB.get('kv', 'supD').then(function (d) { S.supD = d || null; render(); countPending(); if (S.sup) { sync(); refreshBoot().then(function () { return supLoad(); }).then(function () { if (!S.view) render(); }); } });
+        });
+        return;
+      }
+      if (r[4] && !r[2] && !SUP_APP) { S.colab = r[4]; S.view = 'colab'; } // colaborador do formulário de campo: abre nos formulários dele
       if (S.boot && r[2]) S.me = S.boot.encarregados.filter(function (e) { return e.nome === r[2]; })[0] || null;
       if (location.hash === '#admin') { render(); return; }
       if (S.boot) { applyLocalTeamOps().then(function () { render(); countPending(); sync(); if (S.me) DB.get('kv', 'inbox:' + S.me.nome).then(function (m) { S.inbox = m || []; updateBell(); }); tour(); revalidarPush(); }); }
