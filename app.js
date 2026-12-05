@@ -2196,12 +2196,14 @@
       var eq = sm('equipe'), pr = sm('presentes'), diasR = {}; l.forEach(function (r) { diasR[r.date] = 1; });
       var nd = Object.keys(diasR).length, armR = {}; fo.forEach(function (o) { if (o.armLinhas) armR[o.enc + '|' + o.date] = 1; });
       var kp = function (v, t) { return '<div><b>' + v + '</b><small>' + t + '</small></div>'; };
-      x += '<div class="card"><div class="card-h"><h2>📥 Exportar</h2></div><div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn" id="suppdfall">📄 Todos num PDF só</button><button class="btn" id="suppdfarm" style="background:#00695c;border-color:#00695c">🔩 Montagem de armação (PDF)</button></div><p class="small muted" style="margin:6px 0 0">RDAs do período e do filtro acima (' + l.length + '). Fotos não entram no PDF da página do supervisor.</p></div>';
+      x += '<div class="card"><div class="card-h"><h2>📥 Exportar</h2></div><div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn" id="suppdfall">📄 Todos num PDF só</button>' + ((D.areas || {}).arm ? '<button class="btn" id="suppdfarm" style="background:#00695c;border-color:#00695c">🔩 Montagem de armação (PDF)</button>' : '') + '' + ((D.areas || {}).jun ? '<button class="btn" id="suppdfjun" style="background:#00695c;border-color:#00695c">🔥 Juntas e suportes (PDF)</button>' : '') + '' + ((D.areas || {}).cab ? '<button class="btn" id="suppdfcab" style="background:#00695c;border-color:#00695c">🔌 Cabos (PDF)</button>' : '') + '</div><p class="small muted" style="margin:6px 0 0">RDAs do período e do filtro acima (' + l.length + '). Fotos não entram no PDF da página do supervisor.</p></div>';
       x += '<div class="card"><div class="card-h"><h2>RDAs do período (' + l.length + ')</h2></div><p class="small muted" style="margin-top:0">Toque para ver ou comentar.</p>' + (l.map(function (r) { return '<div class="rdaline" data-rid="' + esc(r.id) + '"><div class="tx"><b>' + br(r.date) + ' · ' + esc(supCurto(r.enc)) + '</b><small>' + esc(r.numero) + ' · ' + (r.presentes || 0) + '/' + (r.equipe || 0) + ' presentes · ' + (r.atividades || 0) + ' atividade(s)' + (r.paralisacoes ? ' · ' + r.paralisacoes + ' paralisação(ões)' : '') + (r.coment.length ? ' · 💬 ' + r.coment.length : '') + '</small></div><button class="btn sm ghost">Abrir</button></div>'; }).join('') || '<p class="empty">Nenhum RDA no período</p>') + '</div>';
       c.innerHTML = x;
       [].forEach.call(c.querySelectorAll('[data-pdf]'), function (b) { b.onclick = function () { supRdaPdf(b.dataset.pdf); }; });
       document.getElementById('suppdfall').onclick = function () { supPdfMany(l.slice().reverse(), false); };
-      document.getElementById('suppdfarm').onclick = function () { supPdfMany(l.slice().reverse().filter(function (r) { return armR[r.enc + '|' + r.date]; }), true); };
+      if (document.getElementById('suppdfarm')) document.getElementById('suppdfarm').onclick = function () { supPdfMany(l.slice().reverse().filter(function (r) { return armR[r.enc + '|' + r.date]; }), true); };
+      if (document.getElementById('suppdfjun')) document.getElementById('suppdfjun').onclick = function () { supPdfJuntas(fo.filter(function (o) { return o.juntas || o.suportes; }).reverse()); };
+      if (document.getElementById('suppdfcab')) document.getElementById('suppdfcab').onclick = supPdfCabos;
       [].forEach.call(c.querySelectorAll('[data-pap]'), function (b) { b.onclick = function () { toast('Entregue em papel (sem PDF no app)', 3000); }; });
       [].forEach.call(c.querySelectorAll('[data-rid]'), function (b) { b.onclick = function () { supAbreRda(D.rdas.filter(function (r) { return r.id === b.dataset.rid; })[0]); }; });
     } else if (S.st === 'rs') {
@@ -2506,6 +2508,30 @@
           });
         }, Promise.resolve()).then(function () { if (!n) throw new Error('nenhuma montagem de armação nos RDAs do período'); toast('Finalizando o arquivo…', 30000); return doc.save((arm ? 'Montagem de armação ' : 'RDAs ') + D.de + (D.ate !== D.de ? ' a ' + D.ate : '') + ' - ' + D.nome + '.pdf'); });
       });
+    }).then(function () { toast('PDF pronto ✓', 2500); }).catch(function (e) { toast('Erro: ' + e.message, 5000); });
+  }
+  function supPdfJuntas(list) {
+    if (!list.length) return toast('Nenhuma solda de juntas ou suportes no período', 3000);
+    if (!navigator.onLine) return toast('Precisa de internet', 3000);
+    var D = S.supD, i = 0, n = 0;
+    supPdfBase().then(function (logo) {
+      return window.newPdfDoc().then(function (doc) {
+        return list.reduce(function (c, o) {
+          return c.then(function () {
+            toast('Gerando ' + (++i) + ' de ' + list.length + '…', 60000);
+            return api('sup_form', { enc: o.enc, date: o.date }, 60000).then(function (F) {
+              if ((F.juntas || []).length || (F.suportes || []).length) { n++; window.buildJuntasPdf({ enc: o.enc, date: o.date, numero: F.numero, supervisor: D.nome, juntas: F.juntas, suportes: F.suportes, armacao: [] }, { logo: logo }, doc); }
+            });
+          });
+        }, Promise.resolve()).then(function () { if (!n) throw new Error('nenhuma solda de juntas ou suportes no período'); toast('Finalizando o arquivo…', 30000); return doc.save('Solda de juntas e suportes ' + D.de + (D.ate !== D.de ? ' a ' + D.ate : '') + ' - ' + D.nome + '.pdf'); });
+      });
+    }).then(function () { toast('PDF pronto ✓', 2500); }).catch(function (e) { toast('Erro: ' + e.message, 5000); });
+  }
+  function supPdfCabos() {
+    if (!navigator.onLine) return toast('Precisa de internet', 3000);
+    var D = S.supD; toast('Montando o PDF dos cabos…', 30000);
+    Promise.all([api('sup_formRes', { tipo: 'cab', de: D.de, ate: D.ate }, 120000), supPdfBase()]).then(function (z) {
+      return window.newPdfDoc().then(function (doc) { window.buildCabosPdf(z[0], { logo: z[1], emitido: br(today()) + ' ' + new Date().toTimeString().slice(0, 5), por: D.nome }, doc); return doc.save(today() + ' - Lista de cabos - situacao.pdf'); });
     }).then(function () { toast('PDF pronto ✓', 2500); }).catch(function (e) { toast('Erro: ' + e.message, 5000); });
   }
   function supRdaPdf(id) {
