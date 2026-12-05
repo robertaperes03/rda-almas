@@ -407,53 +407,64 @@
    *  D = {titulo, grupos:[{titulo, sub, equipes:[{sup, enc, obs, pessoas:[{chapa,nome,funcao,lider}]}]}]} */
   window.buildQuadroEquipesPdf = function (D, opts, doc) {
     opts = opts || {};
-    var LW = 297, LH = 210, LCW = LW - 2 * M, LBOT = LH - 10, GAP = 5, COLW = (LCW - GAP) / 2;
-    var ws = [16, 70, COLW - 86], RH = 4.9, FS = 7.6;
-    var p = new Pdf(doc), d = doc, start = newDocPage(doc), first = true, Y0 = 0, col = 0;
+    var LW = 297, LH = 210, LCW = LW - 2 * M, LBOT = LH - 10, GAP = 5, COLW = (LCW - GAP) / 2, TOP = M + 17, BAR = 7;
+    var ws = [16, 70, COLW - 86], RH = 4.9, FS = 7.6, HCAB = RH * 2 + 0.6 + 4.4, HTOT = RH;
+    var p = new Pdf(doc), d = doc, start = newDocPage(doc), first = true;
     var BLUE = [207, 222, 243], NAVYL = [11, 42, 91];
-    var pagina = function (g, cont) {
-      if (!first) d.addPage(); first = false; d.setLandscape();
-      var y = M;
-      p.box(M, y, 36, 15); if (opts.logo) { try { d.addImage(opts.logo, 'JPEG', M + 2, y + 3.5, 32, 8.2); } catch (e) { } }
-      p.box(M + 36, y, 190, 15);
-      p.text(D.titulo || 'QUADRO DE EQUIPES POR ENCARREGADO', M + 36, y + 1.5, 190, 6, { bold: true, size: 11 });
-      p.text(OBRA, M + 36, y + 7.5, 190, 6, { bold: true, size: 8.5 });
-      p.box(M + 226, y, LCW - 226, 15);
-      p.text('Emitido em ' + (opts.emitido || ''), M + 226, y, LCW - 226, 15, { bold: true, size: 8, wrap: true });
-      y += 17;
-      p.cell(g.titulo + (cont ? '  (continuação)' : ''), M, y, LCW, 7, { bold: true, fill: NAVYL, color: [255, 255, 255], size: 10.5 });
-      y += 7;
-      if (g.sub) { p.text(g.sub, M, y, LCW, 5, { size: 7.5, color: [70, 70, 70] }); y += 5; }
-      Y0 = y + 2; p.y = Y0; col = 0;
-    };
-    var X = function () { return M + col * (COLW + GAP); };
-    var cabEq = function (eq, cont, g) {
-      var x = X();
-      p.cell((eq.rotSup || 'SUPERVISOR') + ':', x, p.y, 24, RH, { bold: true, align: 'left', size: 6.8, fill: LGRAY }); p.cell(eq.sup || '–', x + 24, p.y, COLW - 24, RH, { align: 'left', size: 7.2, fill: LGRAY }); p.y += RH;
-      p.cell((eq.rotulo || 'ENCARREGADO') + ':', x, p.y, 24, RH + 0.6, { bold: true, align: 'left', size: 6.8, fill: BLUE }); p.cell((eq.enc || '') + (eq.obs ? '   ·   ' + eq.obs : '') + (cont ? '  (continuação)' : ''), x + 24, p.y, COLW - 24, RH + 0.6, { bold: true, align: 'left', size: 8, fill: BLUE }); p.y += RH + 0.6;
-      var xx = x; ['MATRÍCULA', 'NOME', 'FUNÇÃO'].forEach(function (t, i) { p.cell(t, xx, p.y, ws[i], 4.4, { bold: true, fill: GRAY, size: 6.5 }); xx += ws[i]; }); p.y += 4.4;
-    };
-    var proxCol = function (g) { if (col === 0) { col = 1; p.y = Y0; } else pagina(g, true); };
-    (D.grupos || []).forEach(function (g) {
-      pagina(g, false);
+    // quadros (equipes) em ordem; equipe grande é quebrada em partes que cabem numa folha
+    var cap = Math.floor((LBOT - TOP - BAR - HCAB - HTOT) / RH), itens = [];
+    (D.grupos || []).forEach(function (g, gi) {
       g.equipes.forEach(function (eq) {
-        var n = eq.pessoas.length, hCab = RH * 2 + 0.6 + 4.4, hTot = RH;
-        var cabe = function (k) { return p.y + hCab + k * RH + hTot <= LBOT; };
-        if (!cabe(Math.min(n, 4)) || (n <= 31 && !cabe(n) && p.y > Y0)) proxCol(g);
-        cabEq(eq, false, g);
-        eq.pessoas.forEach(function (x, i) {
-          if (p.y + RH + hTot > LBOT) { proxCol(g); cabEq(eq, true, g); }
-          var cx = X(), o = { size: FS, align: 'left', fill: x.lider ? [255, 248, 214] : null, bold: !!x.lider };
-          p.cell(x.chapa, cx, p.y, ws[0], RH, { size: FS, fill: o.fill }); p.cell(x.nome, cx + ws[0], p.y, ws[1], RH, o); p.cell(x.funcao, cx + ws[0] + ws[1], p.y, ws[2], RH, { size: 6.6, align: 'left', fill: o.fill });
-          p.y += RH;
-        });
-        if (!n) { p.cell('Ninguém na equipe', X(), p.y, COLW, RH, { size: 7, color: [120, 120, 120] }); p.y += RH; }
-        p.cell('TOTAL: ' + n + (eq.mod != null ? '   ·   MOD ' + eq.mod + '  ·  MOI ' + eq.moi : ''), X(), p.y, COLW, hTot, { bold: true, align: 'right', fill: LGRAY, size: 7.4 });
-        p.y += hTot + 4;
+        var ps = eq.pessoas, k = 0;
+        do { var parte = ps.slice(k, k + cap); itens.push({ g: g, gi: gi, eq: eq, ps: parte, cont: k > 0, fim: k + cap >= ps.length, h: HCAB + Math.max(1, parte.length) * RH + HTOT }); k += cap; } while (k < ps.length);
       });
     });
+    var topo = function () {
+      if (!first) d.addPage(); first = false; d.setLandscape();
+      var yy = M;
+      p.box(M, yy, 36, 15); if (opts.logo) { try { d.addImage(opts.logo, 'JPEG', M + 2, yy + 3.5, 32, 8.2); } catch (e) { } }
+      p.box(M + 36, yy, 190, 15);
+      p.text(D.titulo || 'QUADRO DE EQUIPES POR ENCARREGADO', M + 36, yy + 1.5, 190, 6, { bold: true, size: 11 });
+      p.text(OBRA, M + 36, yy + 7.5, 190, 6, { bold: true, size: 8.5 });
+      p.box(M + 226, yy, LCW - 226, 15);
+      p.text('Emitido em ' + (opts.emitido || '') + (opts.por ? '  ·  ' + opts.por : ''), M + 226, yy, LCW - 226, 15, { bold: true, size: 8, wrap: true });
+      return TOP;
+    };
+    var quadro = function (it, x, y0) {
+      var eq = it.eq, y = y0;
+      p.cell((eq.rotSup || 'SUPERVISOR') + ':', x, y, 24, RH, { bold: true, align: 'left', size: 6.8, fill: LGRAY }); p.cell(eq.sup || '–', x + 24, y, COLW - 24, RH, { align: 'left', size: 7.2, fill: LGRAY }); y += RH;
+      p.cell((eq.rotulo || 'ENCARREGADO') + ':', x, y, 24, RH + 0.6, { bold: true, align: 'left', size: 6.8, fill: BLUE }); p.cell((eq.enc || '') + (eq.obs ? '   ·   ' + eq.obs : '') + (it.cont ? '  (continuação)' : ''), x + 24, y, COLW - 24, RH + 0.6, { bold: true, align: 'left', size: 8, fill: BLUE }); y += RH + 0.6;
+      var xx = x; ['MATRÍCULA', 'NOME', 'FUNÇÃO'].forEach(function (t, i) { p.cell(t, xx, y, ws[i], 4.4, { bold: true, fill: GRAY, size: 6.5 }); xx += ws[i]; }); y += 4.4;
+      it.ps.forEach(function (q) {
+        var fill = q.lider ? [255, 248, 214] : null;
+        p.cell(q.chapa, x, y, ws[0], RH, { size: FS, fill: fill }); p.cell(q.nome, x + ws[0], y, ws[1], RH, { size: FS, align: 'left', fill: fill, bold: !!q.lider }); p.cell(q.funcao, x + ws[0] + ws[1], y, ws[2], RH, { size: 6.6, align: 'left', fill: fill });
+        y += RH;
+      });
+      if (!it.ps.length) { p.cell('Ninguém na equipe', x, y, COLW, RH, { size: 7, color: [120, 120, 120] }); y += RH; }
+      if (it.fim) p.cell('TOTAL: ' + eq.pessoas.length + (eq.mod != null ? '   ·   MOD ' + eq.mod + '  ·  MOI ' + eq.moi : ''), x, y, COLW, HTOT, { bold: true, align: 'right', fill: LGRAY, size: 7.4 });
+      else p.cell('continua na próxima folha →', x, y, COLW, HTOT, { align: 'right', fill: LGRAY, size: 7, color: [90, 90, 90] });
+    };
+    var y = 0, fresca = true, acima = [null, null], vistos = {}, i = 0;
+    while (i < itens.length) {
+      var a = itens[i], b = itens[i + 1];
+      if (!opts.juntar && !fresca && a.gi !== (acima[0] || acima[1] || {}).gi) { y = topo(); fresca = true; acima = [null, null]; }
+      if (fresca && y === 0) y = topo();
+      if (b && !opts.juntar && b.gi !== a.gi) b = null;
+      var linha = [a, b].filter(Boolean);
+      var calc = function () { var nb = linha.map(function (it, k) { return fresca || !acima[k] || acima[k].gi !== it.gi; }); return { nb: nb, band: nb.some(Boolean) ? BAR + 1 : 0, h: Math.max.apply(null, linha.map(function (it) { return it.h; })) }; };
+      var c = calc();
+      if (!fresca && y + c.band + c.h > LBOT) { y = topo(); fresca = true; acima = [null, null]; c = calc(); }
+      if (c.band) {
+        var tit = function (it) { return it.g.titulo + (vistos[it.gi] ? '  (continuação)' : ''); };
+        if (linha.length === 2 && c.nb[0] && c.nb[1] && a.gi === b.gi) p.cell(tit(a) + (a.g.sub ? '   ·   ' + a.g.sub : ''), M, y, LCW, BAR, { bold: true, fill: NAVYL, color: [255, 255, 255], size: 9.5 });
+        else linha.forEach(function (it, k) { if (c.nb[k]) p.cell(tit(it) + (it.g.sub ? '  ·  ' + String(it.g.sub).split('   ·   ').filter(function (x) { return !/^(Supervisor|Disciplinas)/.test(x); }).join(' · ') : ''), M + k * (COLW + GAP), y, COLW, BAR, { bold: true, fill: NAVYL, color: [255, 255, 255], size: 8.5 }); });
+      }
+      linha.forEach(function (it, k) { quadro(it, M + k * (COLW + GAP), y + c.band); acima[k] = it; vistos[it.gi] = 1; });
+      if (linha.length === 1) acima[1] = null;
+      y += c.band + c.h + 4; fresca = false; i += linha.length;
+    }
     var end = d.getNumberOfPages();
-    for (var i = start; i <= end; i++) { d.setPage(i); d.setFont('helvetica', 'normal'); d.setFontSize(6.5); d.setTextColor(90); d.text((D.titulo || 'Quadro de equipes') + '   ·   Página ' + (i - start + 1) + ' de ' + (end - start + 1), LW / 2, LH - 4, { align: 'center' }); }
+    for (var k = start; k <= end; k++) { d.setPage(k); d.setFont('helvetica', 'normal'); d.setFontSize(6.5); d.setTextColor(90); d.text((D.titulo || 'Quadro de equipes') + '   ·   Página ' + (k - start + 1) + ' de ' + (end - start + 1), LW / 2, LH - 4, { align: 'center' }); }
     d.setPage(end);
     return doc;
   };
