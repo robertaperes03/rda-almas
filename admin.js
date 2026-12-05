@@ -1146,6 +1146,37 @@
 
   /* ---------- 🔥 Solda de juntas: planilha, avanço e mapas marcados ---------- */
   var SITC = { SOLDADA: [30, 142, 62], RAIZ: [249, 168, 37], PONTEADA: [21, 101, 192] };
+
+  // 📐 isométricos originais guardados no Drive (pasta RDA - Isométricos)
+  function isoCard() {
+    var up = document.getElementById('jisoup');
+    if (up) up.onchange = function () {
+      var f = this.files[0]; this.value = ''; if (!f) return;
+      if (!/IS-\d{4}-FDS-P-\d{4}/i.test(f.name)) return done('Use o PDF com o nome original (ex.: ALM-D-IS-1015-FDS-P-0001-R2.pdf)');
+      busy('Enviando ' + f.name + '… (arquivo grande pode levar 1 a 2 minutos)');
+      var rd = new FileReader(); rd.onload = function () { api('admin_isoUpload', { name: f.name, data: rd.result }, 600000).then(function () { done('Isométrico guardado ✓'); isoCard(); }).catch(function (e) { done('Erro: ' + e.message); }); }; rd.readAsDataURL(f);
+    };
+    api('admin_isos', {}, 60000).then(function (r) {
+      var el = document.getElementById('jiso'); if (!el) return;
+      A.isos = r.isos;
+      el.innerHTML = r.isos.length ? '<table class="tbl" style="width:100%"><tr><th>Área</th><th>Documento</th><th>Tamanho</th><th></th></tr>' + r.isos.map(function (x) {
+        return '<tr><td><b>' + esc(x.area) + '</b></td><td>' + esc(x.nome) + '<br><small class="muted">guardado em ' + esc(x.em) + '</small></td><td>' + x.mb + ' MB</td><td style="white-space:nowrap"><input data-ifl="' + esc(x.id) + '" inputmode="numeric" placeholder="Folha" style="width:70px;min-height:0;padding:6px"> <button class="btn sm" data-iab="' + esc(x.id) + '">Abrir</button></td></tr>';
+      }).join('') + '</table>' : '<p class="empty">Nenhum isométrico guardado ainda.</p>';
+      [].forEach.call(el.querySelectorAll('[data-iab]'), function (b) {
+        b.onclick = function () {
+          var id = b.dataset.iab, fl = parseInt(el.querySelector('[data-ifl="' + id + '"]').value, 10) || 1;
+          var w = window.open('', '_blank'); if (w) w.document.write('<p style="font-family:sans-serif">Carregando o isométrico… (pode levar alguns segundos)</p>');
+          A.isoCache = A.isoCache || {};
+          var get = A.isoCache[id] ? Promise.resolve(A.isoCache[id]) : (busy('Baixando o isométrico…'), api('admin_isoGet', { id: id }, 300000).then(function (j) {
+            var bin = atob(j.data), u8 = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+            A.isoCache[id] = URL.createObjectURL(new Blob([u8], { type: 'application/pdf' })); return A.isoCache[id];
+          }));
+          get.then(function (url) { done('Abrindo a folha ' + fl + ' ✓'); if (w) w.location.href = url + '#page=' + fl; else window.open(url + '#page=' + fl, '_blank'); })
+            .catch(function (e) { if (w) w.close(); done('Erro: ' + e.message); });
+        };
+      });
+    }).catch(function (e) { var el = document.getElementById('jiso'); if (el) el.innerHTML = '<div class="alert bad">' + esc(e.message) + '</div>'; });
+  }
   function juntas() {
     var el = document.getElementById('adm');
     A.jDe = A.jDe || addDays(today(), -30); A.jAte = A.jAte || today();
@@ -1155,7 +1186,9 @@
       '<div class="card"><div class="card-h"><h2>📝 Juntas no papel</h2></div><p class="small muted" style="margin-top:0">Para quem faz no papel (ex.: Nilton): imprima o formulário, e quando voltar preenchido lance aqui. Fica guardado junto com as do app e entra no Excel, no avanço e nos mapas.</p><div class="row" style="flex-wrap:wrap"><button class="btn" id="jimp">🖨 Imprimir formulário</button><button class="btn orange" id="jpap">✍️ Lançar juntas do papel</button></div></div>' +
       '<div class="card"><div class="card-h"><h2>🔩 Suportes</h2></div><p class="small muted" style="margin-top:0">Suportes dos cadernos de suportes (SE-área-nº) lançados no RDA ou do papel. Avanço por unidade.</p><div id="jsup"><p class="empty">Carregando…</p></div></div>' +
       '<div class="card"><div class="card-h"><h2>📈 Avanço por folha / linha</h2></div><p class="small muted" style="margin-top:0">Soldada = verde no mapa da Qualidade ou lançada como soldada no RDA. Polegadas = Ø × juntas soldadas.</p><div id="javb"><p class="empty">Carregando…</p></div></div>' +
+      '<div class="card"><div class="card-h"><h2>📐 Isométricos originais</h2></div><p class="small muted" style="margin-top:0">Todas as folhas do isométrico original de cada área, para consultar. Escolha a folha e o PDF abre direto nela. Quando sair revisão nova, envie o PDF novo aqui (substitui o anterior).</p><div id="jiso"><p class="empty">Carregando…</p></div><label class="btn ghost" style="display:inline-block;margin-top:8px">⬆️ Enviar isométrico (PDF)<input type="file" accept="application/pdf" class="hidden" id="jisoup"></label></div>' +
       '<div class="card"><div class="card-h"><h2>🗺 Mapas de juntas marcados</h2></div><p class="small muted" style="margin-top:0">Envie uma vez o PDF do mapa de juntas de cada área. Depois é só baixar: sai o mesmo mapa com as juntas lançadas no app pintadas (situação) e a data em que foram feitas.</p><div id="jmap"><p class="empty">Carregando…</p></div></div>';
+    isoCard();
     var dt = function () { A.jDe = document.getElementById('jde').value; A.jAte = document.getElementById('jate').value; juntas(); };
     document.getElementById('jde').onchange = dt; document.getElementById('jate').onchange = dt;
     Promise.all([fetch('juntas.json').then(function (r) { return r.json(); }), api('admin_juntas', {}, 120000), fetch('suportes.json').then(function (r) { return r.json(); }).catch(function () { return { areas: {}, sup: [] }; })]).then(function (x) {
@@ -1838,13 +1871,66 @@
 
 
   /* ---------- cadastro base ---------- */
-  var CADS = [['enc', '👷 Encarregados'], ['efe', '👥 Efetivo'], ['eqp', '🚜 Equipamentos'], ['area', '📍 Áreas']];
+  var CADS = [['enc', '👷 Encarregados'], ['efe', '👥 Efetivo'], ['eqp', '🚜 Equipamentos'], ['area', '📍 Áreas'], ['sup', '👔 Supervisores'], ['form', '📝 Formulários de campo']];
   function cadastro() {
     var el = document.getElementById('adm');
     A.cad = A.cad || 'enc';
     el.innerHTML = '<div class="chips" style="margin:0 0 10px">' + CADS.map(function (c) { return '<button data-cad="' + c[0] + '" class="' + (A.cad === c[0] ? 'sel' : '') + '">' + c[1] + '</button>'; }).join('') + '</div><div id="cadbox"><p class="empty">Carregando…</p></div>';
     [].forEach.call(el.querySelectorAll('[data-cad]'), function (b) { b.onclick = function () { A.cad = b.dataset.cad; cadastro(); }; });
-    if (A.cad === 'area') cadAreas(); else if (A.cad === 'efe') cadEfe(); else if (A.cad === 'eqp') cadEqp(); else cadEnc();
+    if (A.cad === 'area') cadAreas(); else if (A.cad === 'efe') cadEfe(); else if (A.cad === 'eqp') cadEqp(); else if (A.cad === 'sup') cadSup(); else if (A.cad === 'form') cadForm(); else cadEnc();
+  }
+
+  /* ----- 👔 acessos dos supervisores (página própria, com senha) ----- */
+  function supLink() { return location.href.replace(/admin\.html.*$/, 'supervisor.html'); }
+  function cadSup() {
+    var box = document.getElementById('cadbox');
+    api('admin_supList').then(function (r) {
+      var ac = {}; r.acessos.forEach(function (a) { ac[a.sup] = a; });
+      box.innerHTML = '<div class="card"><div class="card-h"><h2>👔 Página dos supervisores</h2></div><p class="small muted" style="margin-top:0">Cada supervisor entra com usuário e senha e vê só os encarregados ligados a ele no cadastro (campo Supervisor): equipes, RDAs, escalas, formulários e o punch list completo. Ele pode dar baixa no punch, mudar pessoas entre os encarregados dele, comentar os RDAs e fazer a escala/hora extra dos encarregados dele.</p>' +
+        '<label class="f">Link para mandar ao supervisor</label><div style="display:flex;gap:8px"><input id="suplink" readonly value="' + esc(supLink()) + '" style="flex:1"><button class="btn sm" id="supcp">Copiar</button></div></div>' +
+        '<div class="card">' + (r.supervisores.map(function (s) {
+          var a = ac[s.nome];
+          return '<div class="rdaline"><div class="tx"><b>' + esc(s.nome) + '</b><small>' + esc(s.encs.join(', ')) + '<br>' + (a ? 'Usuário: <span style="font-weight:700;color:var(--navy)">' + esc(a.login) + '</span>' + (a.ativo ? '' : ' · <span style="color:#d93025">bloqueado</span>') + (a.ultimo ? ' · último acesso ' + esc(a.ultimo) : ' · ainda não entrou') : '<span class="muted">sem acesso criado</span>') + '</small></div><button class="btn sm' + (a ? ' ghost' : '') + '" data-sup="' + esc(s.nome) + '">' + (a ? 'Editar' : 'Criar acesso') + '</button></div>';
+        }).join('') || '<p class="empty">Nenhum supervisor no cadastro dos encarregados.</p>') + '</div>';
+      document.getElementById('supcp').onclick = function () { var i = document.getElementById('suplink'); i.select(); try { navigator.clipboard.writeText(i.value); } catch (e) { document.execCommand('copy'); } done('Link copiado ✓'); };
+      [].forEach.call(box.querySelectorAll('[data-sup]'), function (b) {
+        b.onclick = function () {
+          var nome = b.dataset.sup, a = ac[nome];
+          var sug = a ? a.login : U().norm(nome).toLowerCase().split(' ').filter(String).slice(0, 2).join('.');
+          var g = sheetUI('<h3>Acesso de ' + esc(nome) + '</h3><label class="f">Usuário</label><input id="sulg" value="' + esc(sug) + '" autocapitalize="none"><label class="f">' + (a ? 'Nova senha (deixe em branco para manter)' : 'Senha (mínimo 6)') + '</label><input id="susn" type="text" autocomplete="off">' +
+            (a ? '<label class="chk" style="margin-top:8px"><input type="checkbox" id="suat"' + (a.ativo ? ' checked' : '') + '> Acesso liberado</label>' : '') +
+            '<p class="small muted">Passe o usuário e a senha para o supervisor junto com o link.</p><div class="row"><button class="btn ok" id="susv">💾 Salvar</button><button class="btn ghost" id="sucx">Cancelar</button></div>');
+          g.querySelector('#sucx').onclick = closeUI;
+          g.querySelector('#susv').onclick = function () {
+            busy('Salvando…');
+            api('admin_supSave', { orig: a ? a.login : '', login: g.querySelector('#sulg').value, senha: g.querySelector('#susn').value, sup: nome, ativo: a ? g.querySelector('#suat').checked : true })
+              .then(function () { closeUI(); done('Acesso salvo ✓'); cadSup(); }).catch(function (e) { done('Erro: ' + e.message); });
+          };
+        };
+      });
+    }).catch(cadErro);
+  }
+  /* ----- 📝 quem pode abrir cada formulário de campo ----- */
+  var FORMS_ADM = [['cabos', '🔌 Lançamento de cabos'], ['solda', '🔥 Solda de juntas e suportes'], ['arm', '🧱 Montagem de armação'], ['punch', '📋 Punch list'], ['he', '⏰ Escala / hora extra']];
+  function cadForm() {
+    var box = document.getElementById('cadbox');
+    Promise.all([api('admin_supList'), api('admin_efeList')]).then(function (x) {
+      var F = x[0].formularios || {}, pes = x[1].pessoas;
+      box.innerHTML = '<div class="card"><p class="small muted" style="margin:0">Formulários para quem preenche <b>fora do RDA</b> (ex.: um técnico, outro colaborador). A pessoa abre o app, toca em <b>📝 FORMULÁRIOS DE CAMPO</b> e escolhe o nome. O que ela lança fica no nome dela, separado dos encarregados, e entra nos relatórios do ADM (juntas, suportes, armação, punch, escalas).</p></div>' +
+        '<datalist id="fpes">' + pes.map(function (p) { return '<option value="' + esc(p.nome) + '">' + esc(p.funcao + ' · ' + p.enc) + '</option>'; }).join('') + '</datalist>' +
+        FORMS_ADM.map(function (f) { return '<div class="card"><div class="card-h"><h2>' + f[1] + '</h2></div><div data-fl="' + f[0] + '"></div></div>'; }).join('');
+      FORMS_ADM.forEach(function (f) {
+        var cols = (F[f[0]] || []).slice(), el = box.querySelector('[data-fl="' + f[0] + '"]');
+        var des = function () {
+          el.innerHTML = '<div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">' + (cols.map(function (c, i) { return '<span class="tag" style="font-size:14px;padding:6px 10px">' + esc(c) + ' <a href="#" data-frm="' + i + '" style="color:#d93025;text-decoration:none">✕</a></span>'; }).join('') || '<span class="muted small">Ninguém liberado</span>') + '</div>' +
+            '<input data-fn list="fpes" placeholder="Nome (procure no efetivo)"><div class="row" style="margin-top:8px"><button class="btn sm" data-fadd>+ Adicionar</button><button class="btn sm ok" data-fsv>💾 Salvar</button></div>';
+          [].forEach.call(el.querySelectorAll('[data-frm]'), function (a) { a.onclick = function (e) { e.preventDefault(); cols.splice(+a.dataset.frm, 1); des(); }; });
+          el.querySelector('[data-fadd]').onclick = function () { var v = el.querySelector('[data-fn]').value.trim().toUpperCase(); if (!v) return; if (cols.indexOf(v) < 0) cols.push(v); des(); };
+          el.querySelector('[data-fsv]').onclick = function () { busy('Salvando…'); api(f[0] === 'cabos' ? 'admin_cabosColabs' : 'admin_formColabs', { form: f[0], colabs: cols }).then(function () { done('Salvo ✓ – aparece no app na próxima atualização'); }).catch(function (e) { done('Erro: ' + e.message); }); };
+        };
+        des();
+      });
+    }).catch(cadErro);
   }
   function cadErro(e) { var b = document.getElementById('cadbox'); if (b) b.innerHTML = '<div class="alert bad">' + esc(e.message) + '</div>'; }
 
