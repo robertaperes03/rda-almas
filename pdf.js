@@ -403,6 +403,68 @@
     return doc;
   };
 
+  /** Quadro de equipes (A4 deitado): uma página por grupo (disciplina, supervisor ou setor), equipes em 2 colunas.
+   *  D = {titulo, grupos:[{titulo, sub, equipes:[{sup, enc, obs, pessoas:[{chapa,nome,funcao,lider}]}]}]} */
+  window.buildQuadroEquipesPdf = function (D, opts, doc) {
+    opts = opts || {};
+    var LW = 297, LH = 210, LCW = LW - 2 * M, LBOT = LH - 10, GAP = 5, COLW = (LCW - GAP) / 2;
+    var ws = [16, 70, COLW - 86], RH = 4.9, FS = 7.6;
+    var p = new Pdf(doc), d = doc, start = newDocPage(doc), first = true, Y0 = 0, col = 0;
+    var BLUE = [207, 222, 243], NAVYL = [11, 42, 91];
+    var pagina = function (g, cont) {
+      if (!first) d.addPage(); first = false; d.setLandscape();
+      var y = M;
+      p.box(M, y, 36, 15); if (opts.logo) { try { d.addImage(opts.logo, 'JPEG', M + 2, y + 3.5, 32, 8.2); } catch (e) { } }
+      p.box(M + 36, y, 190, 15);
+      p.text(D.titulo || 'QUADRO DE EQUIPES POR ENCARREGADO', M + 36, y + 1.5, 190, 6, { bold: true, size: 11 });
+      p.text(OBRA, M + 36, y + 7.5, 190, 6, { bold: true, size: 8.5 });
+      p.box(M + 226, y, LCW - 226, 15);
+      p.text('Emitido em ' + (opts.emitido || ''), M + 226, y, LCW - 226, 15, { bold: true, size: 8, wrap: true });
+      y += 17;
+      p.cell(g.titulo + (cont ? '  (continuação)' : ''), M, y, LCW, 7, { bold: true, fill: NAVYL, color: [255, 255, 255], size: 10.5 });
+      y += 7;
+      if (g.sub) { p.text(g.sub, M, y, LCW, 5, { size: 7.5, color: [70, 70, 70] }); y += 5; }
+      Y0 = y + 2; p.y = Y0; col = 0;
+    };
+    var X = function () { return M + col * (COLW + GAP); };
+    var cabEq = function (eq, cont, g) {
+      var x = X();
+      p.cell((eq.rotSup || 'SUPERVISOR') + ':', x, p.y, 24, RH, { bold: true, align: 'left', size: 6.8, fill: LGRAY }); p.cell(eq.sup || '–', x + 24, p.y, COLW - 24, RH, { align: 'left', size: 7.2, fill: LGRAY }); p.y += RH;
+      p.cell((eq.rotulo || 'ENCARREGADO') + ':', x, p.y, 24, RH + 0.6, { bold: true, align: 'left', size: 6.8, fill: BLUE }); p.cell((eq.enc || '') + (eq.obs ? '   ·   ' + eq.obs : '') + (cont ? '  (continuação)' : ''), x + 24, p.y, COLW - 24, RH + 0.6, { bold: true, align: 'left', size: 8, fill: BLUE }); p.y += RH + 0.6;
+      var xx = x; ['MATRÍCULA', 'NOME', 'FUNÇÃO'].forEach(function (t, i) { p.cell(t, xx, p.y, ws[i], 4.4, { bold: true, fill: GRAY, size: 6.5 }); xx += ws[i]; }); p.y += 4.4;
+    };
+    var proxCol = function (g) { if (col === 0) { col = 1; p.y = Y0; } else pagina(g, true); };
+    (D.grupos || []).forEach(function (g) {
+      pagina(g, false);
+      g.equipes.forEach(function (eq) {
+        var n = eq.pessoas.length, hCab = RH * 2 + 0.6 + 4.4, hTot = RH;
+        var cabe = function (k) { return p.y + hCab + k * RH + hTot <= LBOT; };
+        if (!cabe(Math.min(n, 4)) || (n <= 31 && !cabe(n) && p.y > Y0)) proxCol(g);
+        cabEq(eq, false, g);
+        eq.pessoas.forEach(function (x, i) {
+          if (p.y + RH + hTot > LBOT) { proxCol(g); cabEq(eq, true, g); }
+          var cx = X(), o = { size: FS, align: 'left', fill: x.lider ? [255, 248, 214] : null, bold: !!x.lider };
+          p.cell(x.chapa, cx, p.y, ws[0], RH, { size: FS, fill: o.fill }); p.cell(x.nome, cx + ws[0], p.y, ws[1], RH, o); p.cell(x.funcao, cx + ws[0] + ws[1], p.y, ws[2], RH, { size: 6.6, align: 'left', fill: o.fill });
+          p.y += RH;
+        });
+        if (!n) { p.cell('Ninguém na equipe', X(), p.y, COLW, RH, { size: 7, color: [120, 120, 120] }); p.y += RH; }
+        p.cell('TOTAL: ' + n + (eq.mod != null ? '   ·   MOD ' + eq.mod + '  ·  MOI ' + eq.moi : ''), X(), p.y, COLW, hTot, { bold: true, align: 'right', fill: LGRAY, size: 7.4 });
+        p.y += hTot + 4;
+      });
+    });
+    var end = d.getNumberOfPages();
+    for (var i = start; i <= end; i++) { d.setPage(i); d.setFont('helvetica', 'normal'); d.setFontSize(6.5); d.setTextColor(90); d.text((D.titulo || 'Quadro de equipes') + '   ·   Página ' + (i - start + 1) + ' de ' + (end - start + 1), LW / 2, LH - 4, { align: 'center' }); }
+    d.setPage(end);
+    return doc;
+  };
+  /** Solda de juntas e suportes separada (formulário de um dia) */
+  window.buildJuntasPdf = function (r, opts, doc) {
+    opts = opts || {};
+    var start = newDocPage(doc), p = new Pdf(doc);
+    junPages(p, r, opts.logo);
+    pageFooter(doc, start, 'Solda de juntas e suportes  ·  ' + (r.numero || '') + '  ·  ' + br(r.date));
+    return doc;
+  };
   /** Permissão para horas extras – mesma estrutura do formulário em papel da obra, um pedido por página */
   window.buildPermissaoPdf = function (h, opts, doc) {
     opts = opts || {};
