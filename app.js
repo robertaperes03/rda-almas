@@ -2188,6 +2188,7 @@
       var ultRda = {}; D.rdas.forEach(function (r) { if (!ultRda[r.enc] || r.date > ultRda[r.enc]) ultRda[r.enc] = r.date; });
       var sem = (D.semEquipe || []).slice().sort(function (a, b) { return a.nome.localeCompare(b.nome); }), semAb = S.supSemAb, sete = addDays(D.hoje, -7);
       var nfs = function (s) { return norm(s).trim(); }, discS = function (p) { var m = p.disciplina && p.disciplina !== 'SEM EQUIPE' ? p.disciplina : ''; return { m: m, s: (D.sugestao || {})[nfs(p.funcao)] || '' }; };
+      x += '<button class="btn block ghost" id="supqd" style="margin-bottom:10px">🖨 Quadro das minhas equipes (PDF)</button>';
       x += '<div class="card" style="padding:12px;border:2px dashed #e8a400"><button id="supsem" style="all:unset;display:flex;justify-content:space-between;align-items:center;width:100%;cursor:pointer"><span><b style="font-size:17px">🙋 Sem equipe</b><br><small class="muted">Veja se alguém é da sua disciplina: coloque na equipe ou só marque a disciplina. 💡 sugestão pela função · 🏷 disciplina marcada</small></span><span style="font-size:22px;font-weight:700;color:#a34600">' + sem.length + ' <small style="font-size:13px">' + (semAb ? '▲' : '▼') + '</small></span></button>' +
         (semAb ? '<div style="margin-top:8px">' + (sem.map(function (p) { var dd = discS(p); return '<div class="person"><div class="pinfo"><b>' + esc(p.nome) + (p.em >= sete ? ' <span class="statebadge" style="background:#fff4e5;color:#a34600">🆕</span>' : '') + '</b><small>' + esc(p.funcao || '–') + (p.mo ? ' · ' + esc(p.mo) : '') + (dd.m ? ' · 🏷 ' + esc(dd.m) : dd.s ? ' · 💡 ' + esc(dd.s) : '') + '</small></div><div style="display:flex;gap:4px;flex-direction:column"><button class="btn sm" data-sqe="' + esc(p.chapa) + '">＋ Equipe</button><button class="btn sm ghost" data-sqd="' + esc(p.chapa) + '">🏷 Disciplina</button></div></div>'; }).join('') || '<p class="empty">Ninguém sem equipe</p>') + '</div>' : '') + '</div>';
       encs.forEach(function (e) {
@@ -2197,6 +2198,7 @@
           (aberto ? '<div style="margin-top:8px">' + (ps.map(function (p) { return '<div class="person"><div class="pinfo"><b>' + esc(p.nome) + '</b><small>' + esc(p.chapa) + ' · ' + esc(p.funcao) + (p.st ? ' · ' + esc(p.st) : '') + '</small></div>' + (D.encarregados.length > 1 && !e.equipeDe ? '<button class="btn sm ghost" data-mv="' + esc(p.chapa) + '">↔ Mudar</button>' : '') + '</div>'; }).join('') || '<p class="empty">Ninguém na equipe</p>') + '</div>' : '') + '</div>';
       });
       c.innerHTML = x || '<div class="card"><p class="empty" style="margin:0">Nenhum encarregado encontrado.</p></div>';
+      document.getElementById('supqd').onclick = supQuadro;
       var bs = document.getElementById('supsem'); if (bs) bs.onclick = function () { S.supSemAb = !S.supSemAb; var y = window.scrollY; renderSup(); window.scrollTo(0, y); };
       var acSem = function (acao, par, msg) {
         if (!navigator.onLine) return toast('Precisa de internet', 3000);
@@ -2243,6 +2245,21 @@
         refreshBoot().then(function (ok) { if (ok && S.view === 'punch' && document.getElementById('sheet').classList.contains('hidden')) render(); });
       };
     }
+  }
+  function supQuadro() {
+    var D = S.supD; if (!D) return;
+    var nf2 = function (s) { return norm(s).trim(); }, gr = {};
+    var eqDe = function (e) {
+      var ps = D.pessoas.filter(function (p) { return p.enc === e.nome; }).map(function (p) { var lid = nf2(p.nome).indexOf(nf2(e.nome)) === 0 || nf2(e.nome).indexOf(nf2(p.nome)) === 0 || /^(ENCARREGADO|MESTRE)/.test(nf2(p.funcao)) ? 1 : 0; return { chapa: p.chapa, nome: p.nome, funcao: p.funcao, mo: p.mo, lider: lid }; })
+        .sort(function (a, b) { return b.lider - a.lider || a.funcao.localeCompare(b.funcao) || a.nome.localeCompare(b.nome); });
+      var cob = D.encarregados.filter(function (x) { return x.equipeDe === e.nome; }).map(function (x) { return x.curto || x.nome; });
+      return { sup: D.nome, enc: e.nome, obs: cob.length ? 'RDA também por ' + cob.join(', ') : '', pessoas: ps, mod: ps.filter(function (p) { return p.mo === 'MOD'; }).length, moi: ps.filter(function (p) { return p.mo === 'MOI'; }).length };
+    };
+    D.encarregados.filter(function (e) { return !e.equipeDe; }).forEach(function (e) { (gr[e.disciplina || 'SEM DISCIPLINA'] = gr[e.disciplina || 'SEM DISCIPLINA'] || []).push(e); });
+    var Q = { titulo: 'QUADRO DE EQUIPES – SUPERVISOR ' + D.nome, grupos: Object.keys(gr).sort().map(function (k) { var eqs = gr[k].sort(function (a, b) { return (a.curto || a.nome).localeCompare(b.curto || b.nome); }).map(eqDe); return { titulo: k, sub: eqs.length + ' equipe(s)   ·   ' + eqs.reduce(function (t, q) { return t + q.pessoas.length; }, 0) + ' pessoa(s)', equipes: eqs }; }) };
+    toast('Montando o quadro…', 8000);
+    supPdfBase().then(function (logo) { return window.newPdfDoc().then(function (doc) { window.buildQuadroEquipesPdf(Q, { juntar: true, logo: logo, emitido: br(today()) + ' ' + new Date().toTimeString().slice(0, 5), por: D.nome }, doc); return doc.save(today() + ' - Quadro de equipes - ' + D.nome + '.pdf'); }); })
+      .then(function () { toast('PDF pronto ✓', 2500); }).catch(function (x) { toast('Erro: ' + x.message, 5000); });
   }
   function supPdfBase() {
     return carregaJs('pdf-lib.min.js').then(function () { return carregaJs('pdfa.js'); }).then(function () {
