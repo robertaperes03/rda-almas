@@ -2183,16 +2183,28 @@
 
   /* ----- 🖨 quadro de equipes em PDF (A4 deitado) ----- */
   function quadroUI() {
-    var b = sheetUI('<h3>🖨 Quadro de equipes</h3><p class="small muted" style="margin-top:0">A4 deitado, uma folha por grupo, equipes em duas colunas. O encarregado vem destacado no topo de cada equipe.</p>' +
-      '<label class="f">Separar as folhas por</label><select id="qmod"><option value="disc">Disciplina (recomendado)</option><option value="sup">Supervisor</option></select>' +
-      '<label class="person" style="cursor:pointer;margin-top:10px"><input type="checkbox" id="qjun" checked style="width:24px;height:24px;min-height:0;flex:0 0 24px"><div class="pinfo"><b>Juntar grupos pequenos na mesma folha</b><small>Se o grupo inteiro cabe no espaço que sobrou, ele entra na mesma folha (economiza papel). Desmarque para uma folha por grupo.</small></div></label>' +
-      '<label class="person" style="cursor:pointer"><input type="checkbox" id="qset" checked style="width:24px;height:24px;min-height:0;flex:0 0 24px"><div class="pinfo"><b>Incluir setores de apoio</b><small>Uma folha com os setores</small></div></label>' +
+    var b = sheetUI('<h3>🖨 Quadro de equipes</h3><p class="small muted" style="margin-top:0">A4 deitado, equipes em duas colunas, encarregado destacado no topo de cada equipe. Também sai em Excel.</p>' +
+      '<label class="f">Modelo</label><select id="qmod"><option value="disc">Por disciplina (uma folha por disciplina)</option><option value="sup">Por supervisor (igual ao quadro do supervisor)</option></select>' +
+      '<div id="qsupw" class="hidden"><label class="f">Supervisor</label><select id="qsup"><option value="">Carregando…</option></select></div>' +
+      '<label class="person" style="cursor:pointer;margin-top:10px"><input type="checkbox" id="qjun" checked style="width:24px;height:24px;min-height:0;flex:0 0 24px"><div class="pinfo"><b>Juntar grupos pequenos na mesma folha</b><small>Só no PDF: se o grupo cabe no espaço que sobrou, não abre folha nova</small></div></label>' +
+      '<label class="person" style="cursor:pointer"><input type="checkbox" id="qset" checked style="width:24px;height:24px;min-height:0;flex:0 0 24px"><div class="pinfo"><b>Incluir setores de apoio</b><small>Por supervisor: os setores entram no quadro do supervisor responsável</small></div></label>' +
       '<label class="person" style="cursor:pointer"><input type="checkbox" id="qsem" checked style="width:24px;height:24px;min-height:0;flex:0 0 24px"><div class="pinfo"><b>Incluir quem está sem equipe</b></div></label>' +
-      '<div class="row" style="margin-top:12px"><button class="btn ghost" id="qx">Cancelar</button><button class="btn" id="qok">Gerar PDF</button></div>');
+      '<div class="row" style="margin-top:12px"><button class="btn ghost" id="qx">Cancelar</button><button class="btn ok" id="qxl">📊 Gerar Excel</button><button class="btn" id="qok">📄 Gerar PDF</button></div>');
+    var ef = null, selS = b.querySelector('#qsup');
+    var carrega = api('admin_efeList').then(function (r) {
+      ef = r; var sups = {};
+      (r.encInfo || []).forEach(function (e) { if (e.supervisor) sups[e.supervisor] = 1; });
+      selS.innerHTML = '<option value="*">Todos (uma folha por supervisor)</option>' + Object.keys(sups).sort().map(function (k) { return '<option>' + esc(k) + '</option>'; }).join('');
+      return r;
+    });
+    carrega.catch(function (e) { selS.innerHTML = '<option value="">Erro: ' + esc(e.message) + '</option>'; });
+    b.querySelector('#qmod').onchange = function () { b.querySelector('#qsupw').classList.toggle('hidden', this.value !== 'sup'); };
+    var opc = function () { return { juntar: b.querySelector('#qjun').checked, modo: b.querySelector('#qmod').value, sup: selS.value || '*', setores: b.querySelector('#qset').checked, sem: b.querySelector('#qsem').checked }; };
     b.querySelector('#qx').onclick = closeUI;
-    b.querySelector('#qok').onclick = function () { var o = { juntar: b.querySelector('#qjun').checked, modo: b.querySelector('#qmod').value, setores: b.querySelector('#qset').checked, sem: b.querySelector('#qsem').checked }; closeUI(); quadroPdf(o); };
+    b.querySelector('#qok').onclick = function () { var o = opc(); closeUI(); quadroPdf(o, ef); };
+    b.querySelector('#qxl').onclick = function () { var o = opc(); closeUI(); quadroXlsx(o, ef); };
   }
-  function quadroDados(ef, o) {
+  function quadroDisc(ef, o) {
     var info = ef.encInfo || [], porEnc = {};
     ef.pessoas.forEach(function (p) { if (p.enc !== 'DESLIGADO') (porEnc[p.enc] = porEnc[p.enc] || []).push(p); });
     var ordena = function (enc, l) {
@@ -2218,12 +2230,67 @@
     if (o.sem && (porEnc['SEM EQUIPE'] || []).length) { var se = porEnc['SEM EQUIPE']; grupos.push({ titulo: 'SEM EQUIPE', sub: se.length + ' pessoa(s) aguardando equipe', equipes: [{ sup: '–', enc: 'SEM EQUIPE', pessoas: ordena('~', se).map(function (p) { p.lider = 0; return p; }) }] }); }
     return { titulo: 'QUADRO DE EQUIPES POR ' + (o.modo === 'sup' ? 'SUPERVISOR' : 'DISCIPLINA'), grupos: grupos };
   }
-  function quadroPdf(o) {
+  /* lista de quadros (cada um vira um documento/aba) */
+  function quadroDados(ef, o) {
+    if (o.modo !== 'sup') { var D = quadroDisc(ef, o); D.nome = 'Por disciplina'; return [D]; }
+    var base = quadroDisc(ef, { modo: 'sup', setores: false, sem: false }), info = ef.encInfo || [], out = [];
+    var setores = o.setores ? quadroDisc(ef, { modo: 'disc', setores: true, sem: false }).grupos.filter(function (g) { return g.titulo === 'SETORES DE APOIO'; })[0] : null;
+    base.grupos.forEach(function (g) {
+      if (g.titulo.indexOf('SUPERVISOR: ') !== 0) { if (o.sup === '*') out.push({ titulo: 'QUADRO DE EQUIPES – OUTRAS EQUIPES', nome: 'Outras equipes', grupos: [g] }); return; }
+      var nome = g.titulo.slice(12); if (o.sup !== '*' && nome !== o.sup) return;
+      var gr = {};
+      g.equipes.forEach(function (q) { var e = info.filter(function (x) { return x.nome === q.enc; })[0] || {}; var k = e.disciplina || 'SEM DISCIPLINA'; (gr[k] = gr[k] || []).push(q); });
+      var grupos = Object.keys(gr).sort().map(function (k) { var eqs = gr[k]; return { titulo: k, sub: eqs.length + ' equipe(s)   ·   ' + eqs.reduce(function (t, q) { return t + q.pessoas.length; }, 0) + ' pessoa(s)', equipes: eqs }; });
+      if (setores) { var meus = setores.equipes.filter(function (q) { var e = info.filter(function (x) { return x.setor && x.nome === q.sup; })[0]; return e && e.supervisor === nome; }); if (meus.length) grupos.push({ titulo: 'SETORES DE APOIO', sub: meus.length + ' setor(es)', equipes: meus }); }
+      out.push({ titulo: 'QUADRO DE EQUIPES – SUPERVISOR ' + nome, nome: nome, grupos: grupos });
+    });
+    if (setores && o.sup === '*') { var sem = setores.equipes.filter(function (q) { var e = info.filter(function (x) { return x.setor && x.nome === q.sup; })[0]; return !e || !e.supervisor; }); if (sem.length) out.push({ titulo: 'QUADRO DE EQUIPES – SETORES SEM SUPERVISOR', nome: 'Setores', grupos: [{ titulo: 'SETORES DE APOIO', sub: sem.length + ' setor(es)', equipes: sem }] }); }
+    if (o.sem) { var sg = quadroDisc(ef, { modo: 'disc', setores: false, sem: true }).grupos.filter(function (g) { return g.titulo === 'SEM EQUIPE'; })[0]; if (sg) out.push({ titulo: 'QUADRO DE EQUIPES – SEM EQUIPE', nome: 'Sem equipe', grupos: [sg] }); }
+    return out;
+  }
+  function quadroEf(ef) { return ef ? Promise.resolve(ef) : api('admin_efeList'); }
+  function quadroArq(o, ext) { return today() + ' - Quadro de equipes ' + (o.modo === 'sup' ? (o.sup === '*' ? 'por supervisor' : '- ' + o.sup) : 'por disciplina') + '.' + ext; }
+  function quadroPdf(o, ef) {
     busy('Montando o quadro…');
-    Promise.all([api('admin_efeList'), prepPdf()]).then(function (x) {
-      var D = quadroDados(x[0], o), agora = new Date();
-      return window.newPdfDoc().then(function (doc) { window.buildQuadroEquipesPdf(D, { juntar: o.juntar, logo: x[1], emitido: br(today()) + ' ' + agora.toTimeString().slice(0, 5) }, doc); return doc.save(today() + ' - Quadro de equipes por ' + (o.modo === 'sup' ? 'supervisor' : 'disciplina') + '.pdf'); });
+    Promise.all([quadroEf(ef), prepPdf()]).then(function (x) {
+      var L = quadroDados(x[0], o), agora = new Date();
+      if (!L.length) throw new Error('nada para mostrar');
+      return window.newPdfDoc().then(function (doc) { L.forEach(function (D) { window.buildQuadroEquipesPdf(D, { juntar: o.juntar, logo: x[1], emitido: br(today()) + ' ' + agora.toTimeString().slice(0, 5) + (o.modo === 'sup' && D.nome ? ' · ' + D.nome : '') }, doc); }); return doc.save(quadroArq(o, 'pdf')); });
     }).then(function () { done('PDF pronto ✓'); }).catch(function (e) { done('Erro: ' + e.message); });
+  }
+  /* Excel: uma aba por quadro no modelo do PDF + aba Lista */
+  function quadroAba(D, emitido) {
+    var C = [], M = [], r = 0, put = function (rr, c, v, st) { C.push([rr, c, v, st]); }, mg = function (r1, c1, r2, c2, v, st) { for (var i = r1; i <= r2; i++) for (var j = c1; j <= c2; j++) put(i, j, i === r1 && j === c1 ? v : '', st); if (r2 > r1 || c2 > c1) M.push([r1, c1, r2, c2]); };
+    mg(0, 0, 0, 6, D.titulo, 2); mg(1, 0, 1, 6, 'PABH 059 25 - AURA MINERALS - BRITAGEM - ALMAS-TO', 3); mg(2, 0, 2, 6, 'Emitido em ' + emitido, 18); r = 4;
+    var bloco = function (eq, c, y) {
+      mg(y, c, y, c, (eq.rotSup || 'SUPERVISOR') + ':', 5); mg(y, c + 1, y, c + 2, eq.sup || '–', 6); y++;
+      mg(y, c, y, c, (eq.rotulo || 'ENCARREGADO') + ':', 7); mg(y, c + 1, y, c + 2, (eq.enc || '') + (eq.obs ? '   ·   ' + eq.obs : ''), 8); y++;
+      ['MATRÍCULA', 'NOME', 'FUNÇÃO'].forEach(function (t, i) { put(y, c + i, t, 9); }); y++;
+      if (!eq.pessoas.length) { mg(y, c, y, c + 2, 'Ninguém na equipe', 17); y++; }
+      eq.pessoas.forEach(function (q) { var L = q.lider ? 3 : 0; put(y, c, q.chapa, 10 + L); put(y, c + 1, q.nome, 11 + L); put(y, c + 2, q.funcao, 12 + L); y++; });
+      var mod = eq.pessoas.filter(function (q) { return q.mo === 'MOD'; }).length, moi = eq.pessoas.filter(function (q) { return q.mo === 'MOI'; }).length;
+      mg(y, c, y, c + 2, 'TOTAL: ' + eq.pessoas.length + '   ·   MOD ' + mod + '   ·   MOI ' + moi, 16); return y + 1;
+    };
+    D.grupos.forEach(function (g) {
+      mg(r, 0, r, 6, g.titulo + (g.sub ? '   ·   ' + g.sub : ''), 4); r += 2;
+      for (var i = 0; i < g.equipes.length; i += 2) { var y1 = bloco(g.equipes[i], 0, r), y2 = g.equipes[i + 1] ? bloco(g.equipes[i + 1], 4, r) : r; r = Math.max(y1, y2) + 1; }
+      r++;
+    });
+    return { cells: C, merges: M, widths: [14, 40, 32, 3, 14, 40, 32], landscape: true };
+  }
+  function quadroXlsx(o, ef) {
+    busy('Montando a planilha…');
+    Promise.all([quadroEf(ef), loadScript('jszip.min.js').then(function () { return loadScript('xlsxw.js'); })]).then(function (x) {
+      var L = quadroDados(x[0], o), agora = new Date(), emit = br(today()) + ' ' + agora.toTimeString().slice(0, 5), usados = {}, lista = [['Quadro', 'Grupo', 'Supervisor / Responsável', 'Encarregado / Setor', 'Matrícula', 'Nome', 'Função', 'MOD/MOI', 'Líder']];
+      if (!L.length) throw new Error('nada para mostrar');
+      var abas = L.map(function (D) {
+        var n = String(D.nome || 'Quadro').replace(/[\\\/\?\*\[\]:]/g, ' ').slice(0, 28), k = n, i = 2; while (usados[k.toUpperCase()]) k = n.slice(0, 26) + ' ' + i++; usados[k.toUpperCase()] = 1;
+        D.grupos.forEach(function (g) { g.equipes.forEach(function (eq) { eq.pessoas.forEach(function (q) { lista.push([D.nome || '', g.titulo, eq.sup || '', eq.enc || '', q.chapa, q.nome, q.funcao, q.mo || '', q.lider ? 'SIM' : '']); }); }); });
+        return Object.assign({ name: k }, quadroAba(D, emit));
+      });
+      abas.push({ name: 'Lista', rows: lista });
+      return window.makeXlsx(abas).then(function (blob) { download(blob, quadroArq(o, 'xlsx')); done('Planilha pronta ✓ (' + (lista.length - 1) + ' pessoas)'); });
+    }).catch(function (e) { done('Erro: ' + e.message); });
   }
 
   /* ----- equipamentos ----- */
