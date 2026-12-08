@@ -7,7 +7,7 @@
   var A = { pass: lsGet('rda_admin_tok') || '', user: (function () { try { return JSON.parse(lsGet('rda_admin_user') || 'null'); } catch (e) { return null; } })(), tab: 'entregas', date: null, dias: 7, todos: false, de: null, ate: null, list: null };
   var DIAS = ['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB'];
   var DIAS_EXT = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
-  var ABREV = { 'SEM ESCALA': 'S/E', 'DOMINGO / DSR': 'DSR', 'FERIADO': 'FER', 'FOLGA DE CAMPO': 'F.C', 'SEM ATIVIDADE': 'S/A', 'PARALISAÇÃO': 'PAR', 'PARALISAÇÃO CLIMÁTICA': 'CHU', 'AGUARDANDO LIBERAÇÃO': 'AG.L', 'FOLGA': 'FOL', 'FÉRIAS': 'FÉR', 'ATESTADO / MÉDICO': 'ATE', 'FALTA JUSTIFICADA': 'F.J', 'NÃO TEM RDA': 'N/T', 'ENTREGUE EM PAPEL': 'PAP' };
+  var ABREV = { 'SEM ESCALA': 'S/E', 'DOMINGO / DSR': 'DSR', 'FERIADO': 'FER', 'FOLGA DE CAMPO': 'F.C', 'SEM ATIVIDADE': 'S/A', 'PARALISAÇÃO': 'PAR', 'PARALISAÇÃO CLIMÁTICA': 'CHU', 'AGUARDANDO LIBERAÇÃO': 'AG.L', 'FOLGA': 'FOL', 'FÉRIAS': 'FÉR', 'ATESTADO / MÉDICO': 'ATE', 'FALTA JUSTIFICADA': 'F.J', 'NÃO TEM RDA': 'N/T', 'ENTREGUE EM PAPEL': 'PAP', 'ANTES DO INÍCIO': '—' };
   function p2(n) { return ('0' + n).slice(-2); }
   function today() { var d = new Date(); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); }
   function addDays(s, n) { var d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); }
@@ -54,8 +54,9 @@
     var fo = (j.folgas || []).filter(function (f) { return f.enc === e.nome && d >= f.ini && d <= f.fim; })[0];
     var sit = ov ? ov.s : (fo && (!fo.subst || fo.tipo === 'ENCARREGADO') ? 'FOLGA DE CAMPO' : diaUtil(d, j) || esc ? 'TRABALHO NORMAL' : dow(d) === 0 ? 'DOMINGO / DSR' : j.feriados.indexOf(d) >= 0 ? 'FERIADO' : 'SEM ESCALA');
     if (!e.cobra && !e.papel && !ov) sit = 'NÃO TEM RDA';
+    else if (!ov && !r && e.inicio && d < e.inicio) sit = 'ANTES DO INÍCIO';
     else if (!ov && !r && j.inicio && d < j.inicio && sit === 'TRABALHO NORMAL') sit = 'ENTREGUE EM PAPEL';
-    var cobra = (j.listaSituacoes.filter(function (x) { return x[0] === sit; })[0] || [sit, true])[1];
+    var cobra = sit === 'ANTES DO INÍCIO' ? false : (j.listaSituacoes.filter(function (x) { return x[0] === sit; })[0] || [sit, true])[1];
     var prazo = prazoDe(e, d, j), agora = j.agora || (today() + ' 23:59');
     var out = { rda: r, sit: sit, obs: ov ? ov.o : (fo ? 'Folga de campo ' + br(fo.ini).slice(0, 5) + '–' + br(fo.fim).slice(0, 5) + (fo.subst ? (fo.tipo === 'ENCARREGADO' ? ', equipe no RDA de ' : ', RDA por ') + fo.subst : '') : ''), cobra: cobra || !!r, prevista: prazo.slice(0, 10), prazo: prazo, numero: r ? r.numero : numero(e, d) };
     if (!r && ov && ov.s === 'ENTREGUE EM PAPEL' && e.papel) { out.pap = true; out.cobra = true; out.status = 'Concluído'; out.atraso = 0; out.obs = ov.o || 'RDA em papel recebido'; return out; } // RDA em papel recebido conta como entregue
@@ -1959,12 +1960,13 @@
       '<label class="f">Supervisor</label><input id="cs" list="csl" value="' + esc(e.supervisor) + '" autocapitalize="characters" placeholder="Escolha ou digite"><datalist id="csl">' + j.supervisores.map(function (d) { return '<option value="' + esc(d) + '">'; }).join('') + '</datalist>' +
       '<label class="f">Modelo de RDA</label><select id="cm"><option value="PADRAO"' + (e.modelo !== 'MURO' ? ' selected' : '') + '>Padrão</option><option value="MURO"' + (e.modelo === 'MURO' ? ' selected' : '') + '>Muro (fiadas)</option></select>' +
       '<label class="f">Como faz o RDA</label><select id="cb"><option value="APP"' + (e.cobra ? ' selected' : '') + '>📱 Pelo app (cobra RDA e recebe alertas)</option><option value="PAPEL"' + (e.papel ? ' selected' : '') + '>📝 Em papel / manual (controle de entrega, sem alertas no app)</option><option value="NAO"' + (!e.cobra && !e.papel ? ' selected' : '') + '>Não faz RDA</option></select>' +
+      '<label class="f">Faz RDA a partir de</label><input type="date" id="cini" value="' + esc(novo ? today() : (e.inicio || '')) + '"><p class="small muted" style="margin:4px 0 0">Dias antes desta data não são cobrados (aparecem com — no mapa). Em branco: cobra desde o início do app.</p>' +
       '<label class="f">Equipe</label><select id="ceq"><option value="">Equipe própria</option>' + j.encarregados.filter(function (x) { return x.ativo && x.nome !== e.nome && !x.equipeDe && !x.setor; }).map(function (x) { return '<option value="' + esc(x.nome) + '"' + (e.equipeDe === x.nome ? ' selected' : '') + '>Usa a equipe de ' + esc(x.curto || x.nome) + '</option>'; }).join('') + '</select><p class="small muted" style="margin:4px 0 0">Ex.: o Evandes (mestre) cobre a folga do Diogo: escolha “Usa a equipe de DIOGO”. A equipe continua uma só (a do Diogo), mas o RDA que ele fizer sai no nome dele, com numeração própria.</p>' +
       '<label class="person" style="cursor:pointer;margin-top:10px"><input type="checkbox" id="carm"' + (e.armacao ? ' checked' : '') + ' style="width:28px;height:28px;min-height:0;flex:0 0 28px"><div class="pinfo"><b>🔩 Relatório de montagem de armação</b><small>Mostra o botão MONTAGEM DE ARMAÇÃO no RDA deste encarregado</small></div></label>' +
       '<label class="person" style="cursor:pointer;margin-top:10px"><input type="checkbox" id="csol"' + (e.solda ? ' checked' : '') + ' style="width:28px;height:28px;min-height:0;flex:0 0 28px"><div class="pinfo"><b>🔥 Solda de juntas (tubulação)</b><small>Mostra o botão SOLDA DE JUNTAS no RDA deste encarregado</small></div></label>' +
       '<div class="row" style="margin-top:14px">' + (novo ? '' : '<button class="btn ' + (e.ativo ? 'danger' : 'ghost') + '" id="cat">' + (e.ativo ? 'Desativar' : 'Reativar') + '</button>') + '<button class="btn" id="cok">' + (novo ? 'Cadastrar' : 'Salvar') + '</button></div>');
     var val = function () {
-      return { nome: b.querySelector('#cn').value, curto: b.querySelector('#cc').value, disciplina: b.querySelector('#cd').value, supervisor: b.querySelector('#cs').value, modelo: b.querySelector('#cm').value, cobra: b.querySelector('#cb').value === 'APP', papel: b.querySelector('#cb').value === 'PAPEL', armacao: b.querySelector('#carm').checked, solda: b.querySelector('#csol').checked, equipeDe: b.querySelector('#ceq').value, ativo: e.ativo };
+      return { nome: b.querySelector('#cn').value, curto: b.querySelector('#cc').value, disciplina: b.querySelector('#cd').value, supervisor: b.querySelector('#cs').value, modelo: b.querySelector('#cm').value, cobra: b.querySelector('#cb').value === 'APP', papel: b.querySelector('#cb').value === 'PAPEL', armacao: b.querySelector('#carm').checked, solda: b.querySelector('#csol').checked, inicio: b.querySelector('#cini').value, equipeDe: b.querySelector('#ceq').value, ativo: e.ativo };
     };
     var enviar = function (v, hist) {
       busy('Salvando…');
