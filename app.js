@@ -621,7 +621,7 @@
     if (S.cover) html += '<div class="alert" style="background:#e3f2fd;border-color:#90caf9">🏖 Você está fazendo o RDA da equipe de <b>' + esc(S.me.nome) + '</b> (folga de campo). <button class="btn sm" id="covervolta" style="margin-top:8px">‹ Voltar para o meu RDA</button></div>';
     else if (fh) html += '<div class="alert" style="background:#e3f2fd;border-color:#90caf9">🏖 <b>' + esc(S.me.nome) + '</b> está de folga de campo de ' + br(fh.ini).slice(0, 5) + ' a ' + br(fh.fim).slice(0, 5) + '.' + (fh.subst ? ' Quem preenche o RDA: <b>' + esc(fh.subst) + '</b>.' : ' Neste período o RDA não é cobrado.') + '</div>';
     cobrindo(d.date).forEach(function (f) { html += '<button class="hebig" data-cover="' + esc(f.enc) + '" style="background:linear-gradient(135deg,#1565c0,#42a5f5);box-shadow:0 4px 14px #1565c055"><span class="ic">🏖</span><span class="tx"><b>FOLGA DE ' + esc((f.enc || '').split(' ')[0]) + '</b><small>Fazer RDA da equipe de ' + esc(f.enc) + ' (até ' + br(f.fim).slice(0, 5) + ')</small></span><span class="go">›</span></button>'; });
-    html += cardClima(d) + cardEquipe(d) + cardProg(d) + (d.modelo === 'MURO' ? cardMuro(d) : cardAtividades(d)) + cardEquip(d) + cardParal(d) + cardAssin(d);
+    html += cardClima(d) + cardEquipe(d) + cardProg(d) + (d.modelo === 'MURO' ? cardMuro(d) : cardAtividades(d)) + (S.me.ligacao && !S.me.colab ? cardLig(d) : '') + cardEquip(d) + cardParal(d) + cardAssin(d);
     html += '<div class="card"><button class="link" id="trocar">Trocar encarregado</button> · <button class="link" id="hist">Meus RDAs</button> · <button class="link" id="ajuda">❓ Ajuda</button></div>';
     html += '<div class="bottombar"><button class="btn ghost" id="bsave">💾 Salvar</button><button class="btn orange" id="bsend">📤 Enviar RDA</button></div>';
     $app.innerHTML = html;
@@ -851,6 +851,76 @@
       photosHtml(a) + '<button class="btn sm danger" style="margin-top:8px" data-dela="' + a.uid + '">Excluir esta linha</button></div>';
   }
 
+  /* ⚡ Cabos ligados hoje (encarregado com "ligação de cabos" no cadastro) */
+  function cardLig(d) {
+    var L = d.cabosLig || [], duas = L.filter(function (c) { return c.de && c.para; }).length;
+    var h = '<div class="card"><div class="card-h"><h2><span class="n">⚡</span>Cabos ligados hoje</h2></div>';
+    if (L.length) h += '<div class="clsum">' + L.length + ' cabo(s) marcado(s) · ' + duas + ' ligado(s) nas duas pontas</div>';
+    else h += '<p class="empty">Nenhum cabo marcado.</p>';
+    L.forEach(function (c, i) {
+      h += '<div class="clrow"><div class="clt">' + esc(c.id) + ' <button class="clx" data-cld="' + i + '" aria-label="Tirar">✕</button></div>' +
+        '<div class="cls">DE ' + esc(c.deTag || '–') + ' → PARA ' + esc(c.paraTag || '–') + (c.txt ? ' · ' + esc(c.txt) : '') + '</div>' +
+        '<div class="cltg"><button data-clt="' + i + '|de" class="' + (c.de ? 'on' : '') + '">' + (c.de ? '✓ ' : '') + 'Ligado no DE</button><button data-clt="' + i + '|para" class="' + (c.para ? 'on' : '') + '">' + (c.para ? '✓ ' : '') + 'Ligado no PARA</button></div></div>';
+    });
+    h += '<button class="btn ghost block" id="addcl">＋ Marcar cabo ligado</button><p class="small muted" style="margin:8px 0 0">Ao enviar o RDA, os cabos passam para <b>Ligados</b> na lista de cabos, com a data e o seu nome. Cabo que ainda não estava lançado passa a contar como lançado.</p></div>';
+    return h;
+  }
+  function cabosEncLoad(forca) {
+    return DB.get('kv', 'cabosEnc').then(function (D) {
+      if (D && !forca && D.enc === S.me.nome && Date.now() - (D.ts || 0) < 300000) return D;
+      if (!navigator.onLine) { if (D) return D; throw new Error('Sem internet – abra uma vez com internet para baixar a lista de cabos'); }
+      return api('cabosEnc', { enc: S.me.nome }, 60000).then(function (r) { r.ts = Date.now(); r.enc = S.me.nome; return DB.put('kv', 'cabosEnc', r).then(function () { return r; }); })
+        .catch(function (e) { if (D) return D; throw e; });
+    });
+  }
+  function ligPicker(d) {
+    sheet('<h3 style="margin:0 0 4px">⚡ Marcar cabo ligado</h3><p class="small muted" style="margin:0">Carregando a lista de cabos…</p>');
+    cabosEncLoad().then(function (D) {
+      var marc = {}; (d.cabosLig || []).forEach(function (c) { marc[c.k] = 1; });
+      var sel = {}, filtro = 'todos', folha = '', q = '';
+      var sit = function (k) { var o = D.st[k] || {}; return o.de && o.pa ? 'lig' : o.de || o.pa ? 'meio' : o.lan ? 'lan' : 'falta'; };
+      var rot = { lig: 'LIGADO', meio: 'LIGADO 1 PONTA', lan: 'LANÇADO', falta: 'FALTA LANÇAR' };
+      var folhas = {}; D.cabos.forEach(function (c) { folhas[c.fl] = 1; });
+      var cnt = function (f) { return D.cabos.filter(function (c) { var s = sit(c.k); return f === 'todos' || (f === 'lig' ? (s === 'lig' || s === 'meio') : s === f); }).length; };
+      var b = document.getElementById('sheetbody');
+      b.innerHTML = '<h3 style="margin:0 0 4px">⚡ Marcar cabo ligado</h3><p class="small muted" style="margin:0">Procure pela TAG, pelo DE/PARA ou pela folha e toque para marcar.</p>' +
+        '<input id="clq" class="clsearch" placeholder="🔍 TAG, DE, PARA…" autocomplete="off">' +
+        '<div class="clchips">' + [['todos', 'Todos'], ['falta', 'Falta lançar'], ['lan', 'Lançados'], ['lig', 'Ligados']].map(function (x) { return '<button data-clf="' + x[0] + '" class="' + (x[0] === filtro ? 'on' : '') + '">' + x[1] + ' (' + cnt(x[0]) + ')</button>'; }).join('') + '</div>' +
+        '<select id="clfl"><option value="">Todas as folhas</option>' + Object.keys(folhas).map(function (f) { return '<option>' + esc(f) + '</option>'; }).join('') + '</select>' +
+        '<div id="cllist" class="cllist"></div><button class="btn orange block" id="clok" style="margin-top:10px">Concluir</button>';
+      var desenha = function () {
+        var qq = q.toUpperCase().replace(/\s+/g, ''), n = 0, h = '';
+        D.cabos.forEach(function (c) {
+          if (n >= 60) return;
+          var s = sit(c.k);
+          if (filtro !== 'todos' && (filtro === 'lig' ? !(s === 'lig' || s === 'meio') : s !== filtro)) return;
+          if (folha && c.fl !== folha) return;
+          if (qq && (c.id + c.de + c.para + c.fl).toUpperCase().replace(/\s+/g, '').indexOf(qq) < 0) return;
+          n++;
+          var ja = marc[c.k], on = sel[c.k];
+          h += '<button class="clit' + (on ? ' sel' : '') + (ja ? ' ja' : '') + '" data-clk="' + esc(c.k) + '"' + (ja ? ' disabled' : '') + '><span><b>' + esc(c.id) + '</b><small>DE ' + esc(c.de || '–') + ' → ' + esc(c.para || '–') + (c.total ? ' · ' + esc(c.total) + ' m' : '') + '</small></span><span class="st ' + (on || ja ? 'ok' : s) + '">' + (ja ? 'NO RDA' : on ? '✓ MARCADO' : rot[s]) + '</span></button>';
+        });
+        document.getElementById('cllist').innerHTML = h || '<p class="empty">Nenhum cabo encontrado.</p>';
+        if (n >= 60) document.getElementById('cllist').insertAdjacentHTML('beforeend', '<p class="small muted">Mostrando os 60 primeiros. Refine a busca.</p>');
+        var k = Object.keys(sel).length; document.getElementById('clok').textContent = k ? 'Concluir (' + k + ' marcado' + (k > 1 ? 's' : '') + ')' : 'Fechar';
+        [].forEach.call(document.querySelectorAll('[data-clk]'), function (x) { x.onclick = function () { var k = x.dataset.clk; if (sel[k]) delete sel[k]; else sel[k] = 1; desenha(); }; });
+      };
+      document.getElementById('clq').oninput = function () { q = this.value; desenha(); };
+      document.getElementById('clfl').onchange = function () { folha = this.value; desenha(); };
+      [].forEach.call(b.querySelectorAll('[data-clf]'), function (x) { x.onclick = function () { filtro = x.dataset.clf; [].forEach.call(b.querySelectorAll('[data-clf]'), function (y) { y.classList.toggle('on', y === x); }); desenha(); }; });
+      document.getElementById('clok').onclick = function () {
+        d.cabosLig = d.cabosLig || [];
+        D.cabos.forEach(function (c) {
+          if (!sel[c.k]) return;
+          var o = D.st[c.k] || {};
+          d.cabosLig.push({ k: c.k, id: c.id, deTag: c.de, paraTag: c.para, txt: [c.ncond ? c.ncond + ' cond.' : '', c.secao ? c.secao + ' mm²' : ''].filter(String).join(' · '), de: !o.de, para: !o.pa });
+        });
+        closeSheet(); save(); renderRda();
+      };
+      desenha();
+    }).catch(function (e) { document.getElementById('sheetbody').innerHTML = '<h3>⚡ Marcar cabo ligado</h3><div class="alert bad">' + esc(e.message) + '</div><button class="btn ghost block" onclick="document.getElementById(\'sheet\').classList.add(\'hidden\')">Fechar</button>'; });
+  }
+
   function cardEquip(d) {
     var h = '<div class="card"><div class="card-h"><h2><span class="n">5</span>Equipamentos utilizados</h2></div>';
     if (!d.equipamentos.length) h += '<p class="empty">Nenhum equipamento lançado.</p>';
@@ -982,6 +1052,10 @@
       inp.onchange = function () { addPhotos(inp.dataset.cam || inp.dataset.gal, inp.files, !!inp.dataset.cam); inp.value = ''; };
     });
 
+    // cabos ligados hoje
+    var acl = document.getElementById('addcl'); if (acl) acl.onclick = function () { ligPicker(d); };
+    [].forEach.call(document.querySelectorAll('[data-cld]'), function (b) { b.onclick = function () { d.cabosLig.splice(+b.dataset.cld, 1); save(); renderRda(); }; });
+    [].forEach.call(document.querySelectorAll('[data-clt]'), function (b) { b.onclick = function () { var a = b.dataset.clt.split('|'), c = d.cabosLig[+a[0]]; c[a[1]] = !c[a[1]]; save(); renderRda(); }; });
     // equipamentos
     document.getElementById('adde').onclick = function () { d.equipamentos.push({ d: '', t: '', q: '1', a: '' }); save(); renderRda(); var r = document.querySelectorAll('[data-e]'); var last = r[r.length - 1]; if (last) { last.scrollIntoView({ block: 'center' }); last.querySelector('input').focus(); } };
     [].forEach.call(document.querySelectorAll('[data-e]'), function (box) {
