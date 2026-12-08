@@ -52,12 +52,12 @@
     var ov = j.situacoes[e.nome + '|' + d];
     var esc = (j.escalas || {})[e.nome + '|' + d];
     var fo = (j.folgas || []).filter(function (f) { return f.enc === e.nome && d >= f.ini && d <= f.fim; })[0];
-    var sit = ov ? ov.s : (fo && !fo.subst ? 'FOLGA DE CAMPO' : diaUtil(d, j) || esc ? 'TRABALHO NORMAL' : dow(d) === 0 ? 'DOMINGO / DSR' : j.feriados.indexOf(d) >= 0 ? 'FERIADO' : 'SEM ESCALA');
+    var sit = ov ? ov.s : (fo && (!fo.subst || fo.tipo === 'ENCARREGADO') ? 'FOLGA DE CAMPO' : diaUtil(d, j) || esc ? 'TRABALHO NORMAL' : dow(d) === 0 ? 'DOMINGO / DSR' : j.feriados.indexOf(d) >= 0 ? 'FERIADO' : 'SEM ESCALA');
     if (!e.cobra && !e.papel && !ov) sit = 'NÃO TEM RDA';
     else if (!ov && !r && j.inicio && d < j.inicio && sit === 'TRABALHO NORMAL') sit = 'ENTREGUE EM PAPEL';
     var cobra = (j.listaSituacoes.filter(function (x) { return x[0] === sit; })[0] || [sit, true])[1];
     var prazo = prazoDe(e, d, j), agora = j.agora || (today() + ' 23:59');
-    var out = { rda: r, sit: sit, obs: ov ? ov.o : (fo ? 'Folga de campo ' + br(fo.ini).slice(0, 5) + '–' + br(fo.fim).slice(0, 5) + (fo.subst ? ', RDA por ' + fo.subst : '') : ''), cobra: cobra || !!r, prevista: prazo.slice(0, 10), prazo: prazo, numero: r ? r.numero : numero(e, d) };
+    var out = { rda: r, sit: sit, obs: ov ? ov.o : (fo ? 'Folga de campo ' + br(fo.ini).slice(0, 5) + '–' + br(fo.fim).slice(0, 5) + (fo.subst ? (fo.tipo === 'ENCARREGADO' ? ', equipe no RDA de ' : ', RDA por ') + fo.subst : '') : ''), cobra: cobra || !!r, prevista: prazo.slice(0, 10), prazo: prazo, numero: r ? r.numero : numero(e, d) };
     if (!r && ov && ov.s === 'ENTREGUE EM PAPEL' && e.papel) { out.pap = true; out.cobra = true; out.status = 'Concluído'; out.atraso = 0; out.obs = ov.o || 'RDA em papel recebido'; return out; } // RDA em papel recebido conta como entregue
     if (!r) { // o encarregado consta no RDA de outro encarregado: conta como feito
       var outro = j.rdas.filter(function (x) {
@@ -2470,7 +2470,7 @@
       el.innerHTML = '<div class="card"><div class="card-h"><h2>🏖 Registrar folga de campo</h2></div>' +
         '<label class="f" style="margin-top:0">Encarregado</label><select id="fe"><option value="">Escolha…</option>' + encs.map(function (e) { return '<option>' + esc(e.nome) + '</option>'; }).join('') + '</select>' +
         '<div class="grid2"><div><label class="f">Início</label><input type="date" id="fi"></div><div><label class="f">Fim</label><input type="date" id="ff"></div></div>' +
-        '<label class="f">Quem faz o RDA no período</label><select id="ft"><option value="">Ninguém (equipe transferida ou parada) – não cobra RDA</option><option value="MEMBRO">Alguém da própria equipe</option><option value="ENCARREGADO">Outro encarregado</option></select>' +
+        '<label class="f">Quem faz o RDA no período</label><select id="ft"><option value="">Ninguém (equipe transferida ou parada) – não cobra RDA</option><option value="MEMBRO">Alguém da própria equipe</option><option value="ENCARREGADO">Outro encarregado (a equipe entra no RDA dele) – não cobra RDA</option></select>' +
         '<div id="fsbox" class="hidden"><label class="f">Nome</label><input id="fs" list="fsl" placeholder="Digite o nome"><datalist id="fsl"></datalist></div>' +
         '<label class="f">Observação</label><input id="fo">' +
         '<button class="btn orange block" id="fsave" style="margin-top:12px">Salvar folga</button></div>' +
