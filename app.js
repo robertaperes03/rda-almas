@@ -459,19 +459,29 @@
 
   function isMe(nome) { return !!S.me && (nome === S.me.nome || nome.indexOf(S.me.nome + ' ') === 0); }
   function dono() { return (S.me && S.me.equipeDe) || (S.me && S.me.nome); } // quem usa a equipe de outro encarregado (ex.: mestre cobrindo folga)
-  function myTeam() { var dn = dono(); return S.boot.efetivo.filter(function (p) { return p.enc === dn; }).sort(function (a, b) { return isMe(a.nome) ? -1 : isMe(b.nome) ? 1 : a.nome.localeCompare(b.nome); }); }
+  // folga de campo de outro encarregado coberta por mim: a equipe dele entra no meu RDA
+  function equipesCobertas(date) { if (!date || S.cover) return []; return ((S.boot && S.boot.folgas) || []).filter(function (f) { return f.tipo === 'ENCARREGADO' && f.subst === S.me.nome && date >= f.ini && date <= f.fim; }).map(function (f) { return f.enc; }); }
+  function myTeam(date) { var dn = dono(), cob = equipesCobertas(date); return S.boot.efetivo.filter(function (p) { return p.enc === dn || (cob.indexOf(p.enc) >= 0 && p.nome !== p.enc); }).sort(function (a, b) { return isMe(a.nome) ? -1 : isMe(b.nome) ? 1 : a.nome.localeCompare(b.nome); }); }
 
   function openDraft(date) {
     var id = S.me.nome + '|' + date;
     DB.get('drafts', id).then(function (d) {
-      if (d) { S.draft = marcaEnviado(d); return render(); }
+      if (d) {
+        S.draft = marcaEnviado(d);
+        if (S.draft.state === 'rascunho' && equipesCobertas(date).length) { // folga coberta registrada depois do rascunho: inclui quem falta
+          var tem = {}, h0 = horario(date); S.draft.team.forEach(function (t) { tem[t.chapa] = 1; });
+          var novos = myTeam(date).filter(function (p) { return !tem[p.chapa]; }).map(function (p) { return { chapa: p.chapa, nome: p.nome, funcao: p.funcao, status: 'PRESENTE', inicio: h0.ini, termino: h0.fim, custom: false }; });
+          if (novos.length) { S.draft.team = S.draft.team.concat(novos); return DB.put('drafts', id, S.draft).then(render); }
+        }
+        return render();
+      }
       return lastDraftBefore(date).then(function (prev) {
         var prevSt = {}; if (prev) prev.team.forEach(function (t) { prevSt[t.chapa] = t.status; });
         var h = horario(date);
         S.draft = {
           id: id, enc: S.me.nome, curto: S.me.curto, cod: S.me.cod, date: date, numero: rdaNumero(S.me, date), disciplina: S.me.disciplina, supervisor: S.me.supervisor,
           modelo: S.me.modelo || 'PADRAO', clima: { dia: '', tarde: '', noite: '' }, chuvaIni: '', chuvaFim: '', periodo: h.ini + ' AS ' + h.fim,
-          team: myTeam().map(function (p) {
+          team: myTeam(date).map(function (p) {
             var st = prevSt[p.chapa] || p.st || 'PRESENTE';
             // efetivo diário nominal do RH (só quando a planilha do próprio dia já foi importada)
             var nom = ((S.boot.nominal || {})[date] || {})[p.chapa];
@@ -2549,7 +2559,7 @@
 
   /* ---------------- avisos, notificações, ajuda, instalação ---------------- */
   function folgaHoje(enc, d) { return ((S.boot && S.boot.folgas) || []).filter(function (f) { return f.enc === enc && d >= f.ini && d <= f.fim; })[0] || null; }
-  function cobrindo(d) { if (S.cover) return []; return ((S.boot && S.boot.folgas) || []).filter(function (f) { return f.tipo === 'ENCARREGADO' && f.subst === S.me.nome && d >= f.ini && d <= f.fim; }); }
+  function cobrindo(d) { return []; /* a equipe coberta entra no próprio RDA (equipesCobertas) */ if (S.cover) return []; return ((S.boot && S.boot.folgas) || []).filter(function (f) { return f.tipo === 'ENCARREGADO' && f.subst === S.me.nome && d >= f.ini && d <= f.fim; }); }
   function heResumo() {
     var el = document.getElementById('hestatus'); if (!el) return;
     heMerged().then(function (l) {
