@@ -668,14 +668,14 @@
     opts = opts || {};
     var LW = 297, LH = 210, LCW = LW - 2 * M, LBOT = LH - 9;
     var p = new Pdf(doc), d = doc, start = newDocPage(doc); d.setLandscape();
-    var cabos = D.cabos || [], st = D.st || {};
+    var st = D.st || {}, cabos = (D.cabos || []).filter(function (c) { return opts.so !== 'lan' || window.caboSit(st[c.k]).k === 'lan'; });
     var ws = [10, 40, 13, 11, 10, 13, 15, 13, 34, 34, 30, 16, 13, 15, 14], RH = 6.2;
     var CAB = ['ITEM', 'IDENTIFICAÇÃO', 'TENSÃO', 'Nº CABOS', 'Nº COND', 'SEÇÃO mm²', 'ISOLAÇÃO', 'TOTAL (m)', 'DE', 'PARA', 'SITUAÇÃO', 'LANÇADO EM', 'METROS REAIS', 'LIGADO DE', 'LIGADO PARA'];
     var top = function (cont) {
       var y = M;
       p.box(M, y, 36, 15); if (opts.logo) { try { d.addImage(opts.logo, 'JPEG', M + 2, y + 3.5, 32, 8.2); } catch (e) { } }
       p.box(M + 36, y, 175, 15);
-      p.text('LISTA DE CABOS – CONTROLE DE LANÇAMENTO' + (cont ? ' (continuação)' : ''), M + 36, y + 1.5, 175, 6, { bold: true, size: 10 });
+      p.text('LISTA DE CABOS – ' + (opts.so === 'lan' ? 'SÓ LANÇADOS' : 'CONTROLE DE LANÇAMENTO') + (cont ? ' (continuação)' : ''), M + 36, y + 1.5, 175, 6, { bold: true, size: 10 });
       p.text(OBRA + (D.doc ? '   ·   ' + D.doc : ''), M + 36, y + 7.5, 175, 6, { bold: true, size: 8 });
       p.box(M + 211, y, LCW - 211, 15);
       p.text('Emitido em ' + (opts.emitido || '') + (opts.por ? '  ·  ' + opts.por : ''), M + 211, y, LCW - 211, 15, { bold: true, size: 8, wrap: true });
