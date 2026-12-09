@@ -45,7 +45,7 @@
   function numero(e, d) { var n = e.refData && e.refNum ? e.refNum + diff(e.refData, d) : 0; return 'RDA-' + (e.cod || '') + '-' + (e.curto || e.nome) + '-' + (n > 0 ? ('000' + n).slice(-4) : '????'); }
   function diaUtil(d, j) { var w = dow(d); return w >= 1 && w <= 5 && j.feriados.indexOf(d) < 0; }
   function temAtiv(e, d, j) { return diaUtil(d, j) || (j.escalas || {})[e.nome + '|' + d] || j.map[e.nome + '|' + d]; }
-  function prazoDe(e, d, j) { for (var k = 1; k <= 12; k++) { var x = addDays(d, k); if (temAtiv(e, x, j)) return x + ' 12:00'; } return addDays(d, 1) + ' 12:00'; }
+  function prazoDe(e, d, j) { for (var k = 1; k <= 12; k++) { var x = addDays(d, k); if (temAtiv(e, x, j)) return x + ' 09:00'; } return addDays(d, 1) + ' 09:00'; }
   function atrasoDias(prazo, quando) { if (quando <= prazo) return 0; return Math.max(1, diff(prazo.slice(0, 10), quando.slice(0, 10))); }
   function controle(j, e, d) {
     var r = j.map[e.nome + '|' + d];
@@ -160,7 +160,7 @@
       encs.forEach(function (e) { var c = controle(j, e, d); if (c.cobra) prev++; if (c.rda || c.via || c.pap) ent++; else if (c.status === 'Pendente') pend.push({ e: e, d: d, c: c }); else if (c.status === 'No prazo') fora.push(e); });
       var nomes = function (l) { return l.map(function (x) { return (x.e || x).curto || (x.e || x).nome; }).sort().join(', '); };
       var texto = oi + '! Segue o status de recebimento de RDA – ' + diaTxt(d) + '.\n\n✅ Entregues: ' + ent + ' de ' + prev +
-        (pend.length ? '\n❌ Pendentes: ' + nomes(pend) : '') + (fora.length ? '\n⏳ Ainda no prazo (até 12:00): ' + nomes(fora) : '') +
+        (pend.length ? '\n❌ Pendentes: ' + nomes(pend) : '') + (fora.length ? '\n⏳ Ainda no prazo (até 09:00): ' + nomes(fora) : '') +
         (pend.length || fora.length ? '\n\nPor favor, enviem pelo aplicativo.' : '\n\nTodos entregues. Obrigado, pessoal! 👏');
       quadroImagem(j, encs, [d], pend, function (blob) { bloco(document.getElementById('wrdab'), blob, texto, 'Recebimento RDA ' + br(d).replace(/\//g, '-') + '.png'); });
     }).catch(function (e) { document.getElementById('wrdab').innerHTML = '<div class="alert bad">' + esc(e.message) + '</div>'; });
@@ -290,7 +290,7 @@
       var pend = [];
       encs.forEach(function (e) { days.forEach(function (d) { var c = controle(j, e, d); if (c.status === 'Pendente') pend.push({ e: e, d: d, c: c }); }); });
       var line = function (x) {
-        return '<div class="rdaline"><div class="tx"><b>' + esc(x.e.curto || x.e.nome) + ' · ' + br(x.d) + '</b><small>' + esc(x.c.numero) + ' · prazo ' + br(x.c.prevista).slice(0, 5) + ' 12:00' + (x.c.atraso ? ' · <b style="color:var(--bad)">' + x.c.atraso + ' dia(s) de atraso</b>' : '') + '</small></div>' + (x.e.papel ? '<button class="btn sm ok" data-pap="' + esc(x.e.nome) + '|' + x.d + '">✓ Recebi</button>' : '') + '<button class="btn sm ghost" data-sit="' + esc(x.e.nome) + '|' + x.d + '">Situação</button></div>';
+        return '<div class="rdaline"><div class="tx"><b>' + esc(x.e.curto || x.e.nome) + ' · ' + br(x.d) + '</b><small>' + esc(x.c.numero) + ' · prazo ' + br(x.c.prevista).slice(0, 5) + ' 09:00' + (x.c.atraso ? ' · <b style="color:var(--bad)">' + x.c.atraso + ' dia(s) de atraso</b>' : '') + '</small></div>' + (x.e.papel ? '<button class="btn sm ok" data-pap="' + esc(x.e.nome) + '|' + x.d + '">✓ Recebi</button>' : '') + '<button class="btn sm ghost" data-sit="' + esc(x.e.nome) + '|' + x.d + '">Situação</button></div>';
       };
       var pDia = pend.filter(function (x) { return x.d === A.date; }), pAnt = pend.filter(function (x) { return x.d !== A.date; }).reverse();
       // RDAs que estão salvos no celular do encarregado e ainda não foram enviados
@@ -317,11 +317,11 @@
           if (c.pap) return '<td class="ok" data-sit="' + key + '" title="Recebido">✓</td>';
           var rr = rmap[e.nome + '|' + d], rt = rr ? ' · salvo no celular, não enviado' : '';
           if (c.status === 'Pendente') return '<td class="pend" data-sit="' + key + '" title="' + esc(c.sit + rt) + '">✗' + (rr ? '<br><small>📝</small>' : '') + '</td>';
-          if (c.status === 'No prazo') return '<td data-sit="' + key + '" style="background:#fff8e1;color:#a36b00;font-weight:700" title="Prazo ' + esc(br(c.prazo.slice(0, 10)) + ' 12:00' + rt) + '">' + (rr ? '<small>📝</small>' : '') + '…</td>';
+          if (c.status === 'No prazo') return '<td data-sit="' + key + '" style="background:#fff8e1;color:#a36b00;font-weight:700" title="Prazo ' + esc(br(c.prazo.slice(0, 10)) + ' 09:00' + rt) + '">' + (rr ? '<small>📝</small>' : '') + '…</td>';
           return '<td class="na" data-sit="' + key + '" title="' + esc(c.sit + (c.obs ? ' – ' + c.obs : '')) + '"><small>' + esc(ABREV[c.sit] || c.sit.slice(0, 3)) + '</small></td>';
         }).join('') + '</tr>';
       });
-      h += '</tbody></table></div><p class="small muted">✓ entregue (toque para o PDF; laranja = entregue com atraso; azul = consta no RDA de outro encarregado) · … ainda no prazo (até 12:00 do próximo dia de atividade) · ✗ atrasado · siglas = situação que não cobra RDA (DSR, FER, F.C = folga de campo, PAR, CHU, N/T = não tem RDA, PAP = entregue em papel, antes da cobrança pelo app…). Toque num dia sem RDA para mudar a situação. · 📝 salvo no celular, não enviado</p></div>';
+      h += '</tbody></table></div><p class="small muted">✓ entregue (toque para o PDF; laranja = entregue com atraso; azul = consta no RDA de outro encarregado) · … ainda no prazo (até 09:00 do próximo dia de atividade) · ✗ atrasado · siglas = situação que não cobra RDA (DSR, FER, F.C = folga de campo, PAR, CHU, N/T = não tem RDA, PAP = entregue em papel, antes da cobrança pelo app…). Toque num dia sem RDA para mudar a situação. · 📝 salvo no celular, não enviado</p></div>';
       document.getElementById('ent').innerHTML = h;
       document.getElementById('qimg').onclick = function () { quadroImagem(j, encs, days, pend); };
       [].forEach.call(document.querySelectorAll('[data-pap]'), function (bt) { bt.onclick = function (ev) { ev.stopPropagation(); var k = bt.dataset.pap.split('|'); busy('Salvando…'); api('admin_setSituacao', { enc: k[0], date: k[1], situacao: 'ENTREGUE EM PAPEL', obs: 'RDA em papel recebido' }).then(function () { done('Recebido em papel ✓'); entregas(); }).catch(function (er) { done('Erro: ' + er.message); }); }; });
@@ -377,7 +377,7 @@
     pendLines.forEach(function (l) { g.fillText(l, 20, y); y += 22; g.font = '15px Arial'; });
     g.font = '12px Arial'; g.fillStyle = '#5f6368';
     g.fillText('✓ entregue · ✓ +Nd entregue com atraso · … no prazo', 20, y + 14);
-    g.fillText('✗ pendente (prazo: 12:00 do próximo dia de atividade) · DSR / FER / S/E / F.C / S/A = não cobra', 20, y + 32);
+    g.fillText('✗ pendente (prazo: 09:00 do próximo dia de atividade) · DSR / FER / S/E / F.C / S/A = não cobra', 20, y + 32);
     cv.toBlob(function (blob) {
       if (cb) return cb(blob);
       var nome = 'Recebimento RDA ' + (days.length === 1 ? br(days[0]).replace(/\//g, '-') : br(days[0]).slice(0, 5).replace('/', '-') + ' a ' + br(days[days.length - 1]).replace(/\//g, '-')) + '.png';
@@ -664,7 +664,7 @@
         j.encarregados.forEach(function (e) {
           var c = controle(j, e, d);
           if (!e.cobra && !e.papel && !c.rda) return;
-          ctl.push([c.via ? c.via.numero : c.numero, e.disciplina, e.curto || e.nome, br(d), DIAS_EXT[dow(d)], br(c.prevista) + ' 12:00', c.entrega ? br(c.entrega) : '', c.status, c.atraso, c.sit, c.cobra ? 'SIM' : 'NÃO', c.obs || '']);
+          ctl.push([c.via ? c.via.numero : c.numero, e.disciplina, e.curto || e.nome, br(d), DIAS_EXT[dow(d)], br(c.prevista) + ' 09:00', c.entrega ? br(c.entrega) : '', c.status, c.atraso, c.sit, c.cobra ? 'SIM' : 'NÃO', c.obs || '']);
         });
       }
       sheets.push({ name: 'Controle de recebimento', rows: ctl });
@@ -2440,7 +2440,7 @@
 
   /* ---------- ajuda da administração ---------- */
   var TOUR_ADM = [
-    ['📊', 'Recebimento', 'Mostra quem entregou o RDA, quem está no prazo (até 12:00 do próximo dia de atividade) e quem está atrasado. Toque num dia sem RDA para marcar a situação (folga de campo, paralisação…). Em <b>"Quem faz RDA"</b> você escolhe quem é cobrado.'],
+    ['📊', 'Recebimento', 'Mostra quem entregou o RDA, quem está no prazo (até 09:00 do próximo dia de atividade) e quem está atrasado. Toque num dia sem RDA para marcar a situação (folga de campo, paralisação…). Em <b>"Quem faz RDA"</b> você escolhe quem é cobrado.'],
     ['📄', 'RDAs e exportação', 'Escolha o período e baixe o <b>PDF</b> (no modelo do RDA impresso, com as fotos) ou a <b>planilha</b> com todos os registros e o controle de recebimento.'],
     ['⏱', 'Horas extras', 'Aprove ou reprove os pedidos de extensão e escala. Daqui saem as <b>permissões</b> em PDF e a lista nominal do dia.'],
     ['🔔', 'Avisos', 'Ative as notificações neste aparelho para receber o resumo de hora em hora. O mesmo resumo vai para o seu e-mail.'],
