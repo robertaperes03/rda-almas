@@ -188,3 +188,23 @@ table.ctl td.na{color:#b6c0cf}
 .hebig.armbig{background:linear-gradient(135deg,#00695c,#26a69a);box-shadow:0 4px 14px #00695c55}
 
 .tbl{border-collapse:collapse}.tbl th,.tbl td{border-bottom:1px solid #e3e7ef;padding:5px 6px;text-align:left;vertical-align:top}.tbl th{background:#f3f5f9;font-size:12px;position:sticky;top:0}
+
+/* cabos ligados hoje */
+.clsum{background:#eef6ff;border-radius:10px;padding:8px 10px;font-size:14px;color:var(--navy);margin-bottom:10px}
+.clrow{border:1px solid #dfe5ee;border-radius:12px;padding:10px 12px;margin-bottom:10px;background:#fff}
+.clt{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:17px;word-break:break-all}
+.cls{font-size:14px;color:#5b6573;margin-top:2px}
+.clx{border:0;background:#fde7e5;color:var(--bad);width:34px;height:34px;min-height:0;border-radius:10px;font-size:16px;flex:0 0 34px}
+.cltg{display:flex;gap:8px;margin-top:8px}
+.cltg button{flex:1;min-height:42px;border-radius:10px;border:2px solid #cfd8e3;background:#fff;font-size:15px;font-weight:700;color:#5b6573}
+.cltg button.on{background:#e6f4ea;border-color:#1e8e3e;color:#1e8e3e}
+.clsearch{width:100%;margin:10px 0 8px}
+.clchips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.clchips button{border:0;border-radius:20px;padding:8px 12px;background:#eef1f6;color:var(--navy);font-weight:700;font-size:14px;min-height:0}
+.clchips button.on{background:var(--navy);color:#fff}
+.cllist{margin-top:8px;max-height:52vh;overflow:auto}
+.clit{display:flex;width:100%;text-align:left;justify-content:space-between;align-items:center;gap:8px;border:1px solid #dfe5ee;border-radius:12px;padding:10px 12px;margin-bottom:8px;background:#fff;min-height:0}
+.clit b{display:block;font-size:16px;word-break:break-all}.clit small{display:block;color:#5b6573;font-size:13px}
+.clit.sel{border:2px solid #1e8e3e;background:#f3fbf5}.clit.ja{opacity:.55}
+.clit .st{font-size:11px;font-weight:700;padding:3px 8px;border-radius:20px;white-space:nowrap;background:#eef1f6;color:#5b6573}
+.clit .st.ok,.clit .st.lig{background:#e6f4ea;color:#1e8e3e}.clit .st.falta{background:#fff4ec;color:#c25a12}.clit .st.meio{background:#fff8d6;color:#8a6d00}
