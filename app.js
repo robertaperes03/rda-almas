@@ -1926,7 +1926,7 @@
     var chip = function (k, t) { return '<button class="btn sm' + (S.cf.st === k ? '' : ' ghost') + '" data-cst="' + k + '">' + t + '</button>'; };
     var h = '<div class="rdahead" style="background:linear-gradient(135deg,#00695c,#26a69a)"><div class="num">🔌 LANÇAMENTO DE CABOS</div><div class="who">' + esc(S.colab) + '</div><div class="meta">' + D.cabos.length + ' cabos · ' + n.lig + ' ligados · ' + n.lan + ' lançados · ' + n.fl + ' falta lançar · ' + n.ff + ' falta fornecimento</div></div>' +
       (D.cabos.length ? '' : '<div class="alert">A lista de cabos ainda não foi importada pela administração.</div>') +
-      '<div class="row" style="gap:8px;margin-bottom:10px"><button class="btn" id="cpdf">📄 PDF da lista completa</button><button class="btn orange" id="cnovo">＋ Cabo novo</button></div>' +
+      '<div class="row" style="gap:8px;margin-bottom:10px"><button class="btn" id="cpdf">📄 PDF completo</button><button class="btn" id="cpdfl">📄 PDF só lançados</button><button class="btn orange" id="cnovo">＋ Cabo novo</button></div>' +
       '<div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">' + chip('fl', 'Falta lançar (' + n.fl + ')') + chip('lan', 'Lançados (' + n.lan + ')') + chip('lig', 'Ligados (' + n.lig + ')') + chip('ff', 'Falta fornec. (' + n.ff + ')') + chip('todos', 'Todos') + '</div>' +
       '<select id="cfl" style="margin-bottom:8px"><option value="">Todas as folhas</option>' + fls.map(function (f) { return '<option' + (S.cf.fl === f ? ' selected' : '') + '>' + esc(f) + '</option>'; }).join('') + '</select>' +
       '<div class="search"><input id="cq" placeholder="Procure o cabo, DE ou PARA" value="' + esc(S.cf.q) + '"></div><div id="clist"></div>' +
@@ -1952,7 +1952,8 @@
     [].forEach.call(document.querySelectorAll('[data-cst]'), function (b) { b.onclick = function () { S.cf.st = b.dataset.cst; renderCabos(); }; });
     document.getElementById('cvolta').onclick = function () { S.view = 'colab'; S.cabD = null; render(); window.scrollTo(0, 0); };
     document.getElementById('catu').onclick = function () { toast('Atualizando…', 1500); (navigator.onLine ? sync() : Promise.resolve()).then(function () { return cabosLoad(true); }).then(function () { if (S.view === 'cabos') renderCabos(); toast('Lista atualizada ✓', 2000); }).catch(function (e) { toast(e.message, 4000); }); };
-    document.getElementById('cpdf').onclick = cabosPdf;
+    document.getElementById('cpdf').onclick = function () { cabosPdf(); };
+    document.getElementById('cpdfl').onclick = function () { cabosPdf('lan'); };
     document.getElementById('cnovo').onclick = function () {
       window.caboNovoForm(function (v) {
         if (!navigator.onLine) return Promise.reject(new Error('Precisa de internet para cadastrar o cabo'));
@@ -2042,14 +2043,14 @@
       var sc = document.createElement('script'); sc.src = src; sc.onload = res; sc.onerror = function () { rej(new Error('Falha ao carregar ' + src)); }; document.head.appendChild(sc);
     });
   }
-  function cabosPdf() {
+  function cabosPdf(so) {
     toast('Montando o PDF…', 8000);
     carregaJs('pdf-lib.min.js').then(function () { return carregaJs('pdfa.js'); }).then(function () {
       return fetch('logo.jpg').then(function (r) { return r.blob(); }).then(function (bl) { return new Promise(function (res) { var f = new FileReader(); f.onload = function () { res(f.result); }; f.onerror = function () { res(''); }; f.readAsDataURL(bl); }); }).catch(function () { return ''; });
     }).then(function (logo) {
       return window.newPdfDoc().then(function (doc) {
-        window.buildCabosPdf(S.cabD, { logo: logo, emitido: br(today()) + ' ' + new Date().toTimeString().slice(0, 5), por: S.colab }, doc);
-        return doc.save(today() + ' - Lista de cabos - ' + norm(S.colab) + '.pdf');
+        window.buildCabosPdf(S.cabD, { so: so, logo: logo, emitido: br(today()) + ' ' + new Date().toTimeString().slice(0, 5), por: S.colab }, doc);
+        return doc.save(today() + ' - Lista de cabos' + (so === 'lan' ? ' (so lancados)' : '') + ' - ' + norm(S.colab) + '.pdf');
       });
     }).then(function () { toast('PDF pronto ✓', 2500); }).catch(function (e) { toast('Erro no PDF: ' + e.message, 5000); });
   }
@@ -2512,17 +2513,18 @@
       var AC = { LANCADO: 'Lançado', LIGADO_DE: 'Ligado DE', LIGADO_PARA: 'Ligado PARA', FALTA_FORN: 'Falta fornecimento' };
       var rg = (F.regs || []).filter(function (g) { return g.date >= D.de && g.date <= D.ate && g.acao.indexOf('DESFAZ_') < 0 && (!q || norm(g.por).indexOf(q) >= 0); }).reverse();
       h += '<div class="kpis">' + kp(F.cabos.length, 'cabos na lista') + kp(cnt.lig, '🟢 ligados') + kp(cnt.lan, '🟡 lançados') + '</div><div class="kpis">' + kp(cnt.fl, '⚪ falta lançar') + kp(cnt.ff, '🔴 falta fornecimento') + kp(fmtN(Math.round(mt)), 'metros lançados (total)') + '</div>' +
-        '<button class="btn block" id="fvcpdf" style="margin-bottom:10px">📄 PDF da lista de cabos completa</button>' +
+        '<div class="row" style="gap:8px;margin-bottom:10px"><button class="btn" id="fvcpdf">📄 PDF completo</button><button class="btn" id="fvcpdfl">📄 PDF só lançados</button></div>' +
         '<div class="card"><div class="card-h"><h2>Por lista / diagrama</h2></div>' + tb(['Lista', 'Cabos', 'Lançados', 'Ligados'], Object.keys(lst).sort().map(function (g) { var t = lst[g]; return '<tr><td>' + esc(g) + '</td><td>' + t.n + '</td><td>' + t.lan + '</td><td>' + t.lig + '</td></tr>'; })) + '</div>' +
         '<div class="card"><div class="card-h"><h2>Últimos lançamentos (' + rg.length + ')</h2></div>' + (rg.length ? tb(['Data', 'Cabo', 'O que', 'Metros', 'Quem lançou', 'Obs.'], rg.slice(0, 200).map(function (g) { return '<tr><td>' + br(g.date).slice(0, 5) + '</td><td><b>' + esc(g.id) + '</b></td><td>' + esc(AC[g.acao] || g.acao) + '</td><td>' + (g.m === '' ? '' : fmtN(g.m)) + '</td><td>' + esc(g.por) + '</td><td>' + esc(g.obs || '') + '</td></tr>'; })) : '<p class="empty">Nenhum lançamento no período</p>') + '</div>';
     }
     c.innerHTML = h; bind();
-    var bp = document.getElementById('fvcpdf');
-    if (bp) bp.onclick = function () {
+    var pdfCab = function (so) {
       toast('Montando o PDF…', 8000);
-      supPdfBase().then(function (logo) { return window.newPdfDoc().then(function (doc) { window.buildCabosPdf(F, { logo: logo, emitido: br(today()) + ' ' + new Date().toTimeString().slice(0, 5), por: D.nome }, doc); return doc.save(today() + ' - Lista de cabos - situacao.pdf'); }); })
+      supPdfBase().then(function (logo) { return window.newPdfDoc().then(function (doc) { window.buildCabosPdf(F, { so: so, logo: logo, emitido: br(today()) + ' ' + new Date().toTimeString().slice(0, 5), por: D.nome }, doc); return doc.save(today() + ' - Lista de cabos - ' + (so === 'lan' ? 'so lancados' : 'situacao') + '.pdf'); }); })
         .then(function () { toast('PDF pronto ✓', 2500); }).catch(function (e) { toast('Erro: ' + e.message, 5000); });
     };
+    var bp = document.getElementById('fvcpdf'); if (bp) bp.onclick = function () { pdfCab(); };
+    var bpl = document.getElementById('fvcpdfl'); if (bpl) bpl.onclick = function () { pdfCab('lan'); };
   }
   /* 🗓 programação semanal dos encarregados do supervisor */
   function supProgTab(c, meus) {
