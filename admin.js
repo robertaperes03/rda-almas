@@ -971,7 +971,7 @@
     el.innerHTML = '<div class="card"><div class="card-h"><h2>🔌 Lançamento de cabos</h2></div><p class="small muted" style="margin-top:0">Formulário de campo fora do RDA: o colaborador liberado abre o app, toca em <b>FORMULÁRIOS DE CAMPO</b>, escolhe o nome e marca cada cabo da lista: lançado (data, metros reais), ligado no DE / no PARA, ou falta fornecimento. Ele mesmo baixa o PDF da lista completa.</p>' +
       '<label class="btn" style="display:inline-block">⬆️ Importar lista(s) de cabos (.xlsx)<input type="file" accept=".xlsx" multiple class="hidden" id="cimp"></label> <button class="btn orange" id="cnovoa">＋ Cadastrar cabo</button><p class="small muted" style="margin:6px 0 0">Pode escolher mais de uma lista ao mesmo tempo (ex.: LB-3000-FDS-E-0001 e 0002). Só as listas escolhidas são trocadas; as outras continuam no formulário.</p><div id="cresumo" style="margin-top:10px"><p class="empty">Carregando…</p></div></div>' +
       '<div class="card"><div class="card-h"><h2>👷 Quem preenche</h2></div><p class="small muted" style="margin-top:0">Só os nomes daqui aparecem no formulário.</p><div id="ccol"><p class="empty">Carregando…</p></div></div>' +
-      '<div class="card"><div class="card-h"><h2>📄 Relatórios</h2></div><div class="row" style="flex-wrap:wrap"><button class="btn" id="cpdfa">📄 PDF da lista completa</button><button class="btn ghost" id="cxls">📊 Excel (lista + histórico)</button></div></div>' +
+      '<div class="card"><div class="card-h"><h2>📄 Relatórios</h2></div><div class="row" style="flex-wrap:wrap"><button class="btn" id="cpdfa">📄 PDF completo</button><button class="btn" id="cpdfal">📄 PDF só lançados</button><button class="btn ghost" id="cxls">📊 Excel (lista + histórico)</button></div></div>' +
       '<div class="card"><div class="card-h"><h2>🕓 Últimos lançamentos</h2></div><div id="chist"><p class="empty">Carregando…</p></div></div>';
     document.getElementById('cnovoa').onclick = function () {
       window.caboNovoForm(function (v) { return api('admin_caboNovo', v, 60000).then(function () { done('Cabo ' + v.id + ' cadastrado ✓'); cabosAdm(); }); }, sheetUI, closeUI, function (t) { done(t); });
@@ -1005,12 +1005,14 @@
         return '<tr><td>' + br(g.date) + '</td><td>' + esc(g.id) + '</td><td>' + esc(ac(g.acao)) + '</td><td>' + esc(g.por) + '</td><td>' + (g.m === '' ? '' : g.m) + '</td><td>' + esc(g.obs) + '</td><td>' + (g.foto ? '<button class="btn sm ghost" data-cfo="' + esc(g.foto) + '">📷</button>' : '') + '</td></tr>';
       }).join('') + '</table></div>' : '<p class="empty">Nenhum lançamento ainda.</p>';
       [].forEach.call(document.querySelectorAll('[data-cfo]'), function (bt) { bt.onclick = function () { busy('Abrindo foto…'); api('admin_photo', { fileId: bt.dataset.cfo }, 120000).then(function (ph) { document.getElementById('toast').classList.add('hidden'); sheetUI('<img src="' + ph.data + '" style="width:100%;border-radius:10px"><button class="btn block ghost" style="margin-top:10px" onclick="document.getElementById(\'sheet\').classList.add(\'hidden\')">Fechar</button>'); }).catch(function (e) { done('Erro: ' + e.message); }); }; });
-      document.getElementById('cpdfa').onclick = function () {
+      var pdfCab = function (so) {
         if (!D.cabos.length) return done('Importe a lista de cabos primeiro');
         busy('Montando o PDF…');
-        prepPdf().then(function (logo) { return window.newPdfDoc().then(function (doc) { window.buildCabosPdf(D, { logo: logo, emitido: br(today()), por: 'Administração' }, doc); return doc.save(today() + ' - Lista de cabos - situacao.pdf'); }); })
+        prepPdf().then(function (logo) { return window.newPdfDoc().then(function (doc) { window.buildCabosPdf(D, { so: so, logo: logo, emitido: br(today()), por: 'Administração' }, doc); return doc.save(today() + ' - Lista de cabos - ' + (so === 'lan' ? 'so lancados' : 'situacao') + '.pdf'); }); })
           .then(function () { done('PDF pronto ✓'); }).catch(function (e) { done('Erro: ' + e.message); });
       };
+      document.getElementById('cpdfa').onclick = function () { pdfCab(); };
+      document.getElementById('cpdfal').onclick = function () { pdfCab('lan'); };
       document.getElementById('cxls').onclick = function () {
         if (!D.cabos.length) return done('Importe a lista de cabos primeiro');
         busy('Montando planilha…');
