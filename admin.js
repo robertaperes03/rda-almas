@@ -1564,6 +1564,30 @@
     }).catch(function (e) { done('Erro: ' + e.message); });
   }
 
+  /* ---------- envio automático das escalas ao RH (e-mail com [RDA-RH]) ---------- */
+  function heRh() {
+    var box = document.getElementById('herh'); if (!box) return;
+    api('admin_rhCfg', {}).then(function (j) {
+      var c = j.cfg || {}, u = j.ultimos || {};
+      var ult = Object.keys(u).sort().reverse().slice(0, 5).map(function (d) { var x = u[d]; return '<li>' + br(d) + ': <b>' + x.pessoas + '</b> pessoa(s), ' + x.pdfs + ' PDF(s) – enviado em ' + esc(String(x.em).slice(8, 10) + '/' + String(x.em).slice(5, 7) + ' ' + String(x.em).slice(11)) + '</li>'; }).join('');
+      var hs = ''; for (var h = 6; h <= 22; h++) hs += '<option value="' + h + '"' + (Number(c.hora || 14) === h ? ' selected' : '') + '>' + h + 'h</option>';
+      box.innerHTML = '<div class="card"><div class="card-h"><h2>📧 Envio ao RH</h2></div>' +
+        '<div class="small">Todo dia, no horário escolhido, o sistema manda um e-mail para o endereço abaixo com o assunto começando por <b>[RDA-RH]</b>: um PDF da escala de cada encarregado (só colaboradores operacionais aprovados) e a lista nominal em Excel. A sua regra do Outlook repassa ao RH. Se algo mudar depois do envio, vai de novo como <b>(atualização)</b>.</div>' +
+        '<label class="chk" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="rhat"' + (c.ativo ? ' checked' : '') + '> Envio automático ligado</label>' +
+        '<div class="row" style="align-items:end"><div style="flex:2"><label class="f">Enviar para (seu e-mail Parex)</label><input type="email" id="rhpara" value="' + esc(c.para || '') + '" placeholder="seu.email@parex.com.br"></div><div style="flex:1"><label class="f">Horário</label><select id="rhh">' + hs + '</select></div></div>' +
+        '<div class="row" style="margin-top:10px"><button class="btn" id="rhsalva">Salvar</button><button class="btn ghost" id="rhenv">Enviar agora (dia ' + br(A.heDate).slice(0, 5) + ')</button></div>' +
+        (ult ? '<div class="small" style="margin-top:10px"><b>Últimos envios</b><ul style="margin:4px 0 0 18px;padding:0">' + ult + '</ul></div>' : '<div class="small" style="margin-top:10px">Nenhum envio ainda.</div>') + '</div>';
+      document.getElementById('rhsalva').onclick = function () {
+        busy('Salvando…');
+        api('admin_rhCfg', { cfg: { ativo: document.getElementById('rhat').checked, para: document.getElementById('rhpara').value, hora: document.getElementById('rhh').value } }).then(function () { done('Salvo'); heRh(); }).catch(function (e) { done(e.message); });
+      };
+      document.getElementById('rhenv').onclick = function () {
+        if (!confirm('Enviar agora o e-mail [RDA-RH] do dia ' + br(A.heDate) + ' com as escalas aprovadas?')) return;
+        busy('Gerando PDFs e enviando…');
+        api('admin_rhEnviar', { date: A.heDate }, 180000).then(function (r) { done('Enviado: ' + r.pessoas + ' pessoa(s), ' + r.pdfs + ' PDF(s)'); heRh(); }).catch(function (e) { done(e.message); });
+      };
+    }).catch(function (e) { box.innerHTML = '<div class="card small">Envio ao RH: ' + esc(e.message) + '</div>'; });
+  }
   /* ---------- Horas extras: aprovação e documentos ---------- */
   // lista nominal de hora extra em Excel (uma linha por pessoa)
   function heXlsx(pedidos, arquivo, aba) {
@@ -1744,7 +1768,8 @@
     var el = document.getElementById('adm');
     A.heDate = A.heDate || addDays(today(), 1);
     if (A.heView === 'quadro') return heQuadro();
-    el.innerHTML = '<div class="card"><div class="row" style="align-items:end"><div><label class="f" style="margin-top:0">Dia da hora extra</label><input type="date" id="hd" value="' + A.heDate + '"></div><button class="btn" id="hdref" style="flex:0 0 auto">Atualizar</button></div><button class="btn sm ghost" id="hequad" style="margin-top:10px">🗓 Quadro de escalas e extensões entregues</button><button class="btn sm" id="henovo2" style="margin-top:10px;margin-left:6px">＋ Lançar escala / extensão</button><div id="hepend"></div></div><div id="helst"><p class="empty">Carregando…</p></div><div id="hecfg"></div>';
+    el.innerHTML = '<div class="card"><div class="row" style="align-items:end"><div><label class="f" style="margin-top:0">Dia da hora extra</label><input type="date" id="hd" value="' + A.heDate + '"></div><button class="btn" id="hdref" style="flex:0 0 auto">Atualizar</button></div><button class="btn sm ghost" id="hequad" style="margin-top:10px">🗓 Quadro de escalas e extensões entregues</button><button class="btn sm" id="henovo2" style="margin-top:10px;margin-left:6px">＋ Lançar escala / extensão</button><div id="hepend"></div></div><div id="helst"><p class="empty">Carregando…</p></div><div id="herh"></div><div id="hecfg"></div>';
+    heRh();
     document.getElementById('hd').onchange = function () { A.heDate = this.value; horasExtras(); };
     document.getElementById('hdref').onclick = horasExtras;
     document.getElementById('hequad').onclick = function () { A.heView = 'quadro'; horasExtras(); };
