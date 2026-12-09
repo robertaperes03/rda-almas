@@ -129,6 +129,18 @@
       p.cols([i + 1, { t: e.d || '', align: 'left' }, e.t || '', e.q || '', e.a || ''], widths, p.y, rh, { size: 6.8 }); p.y += rh;
     }
   }
+  function ligTable(p, r, ctx) {
+    var L = (r.cabosLig || []).filter(function (c) { return c.de || c.para; });
+    if (!L.length) return;
+    var widths = [14, 44, 50, 50, 18, 18];
+    ensure(p, 14, r, ctx.logo, ctx.titulo);
+    p.cols([{ t: 'ITEM', bold: true, fill: GRAY }, { t: 'CABOS LIGADOS NO DIA', bold: true, fill: GRAY }], [14, CW - 14], p.y, 4.5); p.y += 4.5;
+    p.cols(['', 'CABO', 'DE', 'PARA', 'LIG. DE', 'LIG. PARA'], widths, p.y, 4.5, { bold: true }); p.y += 4.5;
+    L.forEach(function (c, i) {
+      ensure(p, 4.5, r, ctx.logo, ctx.titulo);
+      p.cols([i + 1, { t: c.id || '', align: 'left' }, { t: c.deTag || '', align: 'left' }, { t: c.paraTag || '', align: 'left' }, c.de ? 'SIM' : '-', c.para ? 'SIM' : '-'], widths, p.y, 4.5, { size: 6.5 }); p.y += 4.5;
+    });
+  }
   function ativTable(p, r, ctx) {
     var widths = [14, 116, 34, 30], at = r.atividades || [];
     ensure(p, 6 + 10, r, ctx.logo, ctx.titulo);
@@ -624,6 +636,7 @@
     teamTable(p, r, widths, minRows, rh, muro);
     rh = 4.8;
     equipTable(p, r, eqN, rh, ctx);
+    ligTable(p, r, ctx);
     r._paN = paN;
     if (muro) muroAtivTable(p, r, ctx); else if (r.juntasRda) junRdaTable(p, r, ctx); else ativTable(p, r, ctx);
     paralTable(p, r, ctx, muro, paN);
