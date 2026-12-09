@@ -2270,10 +2270,10 @@
             if (cc.rda) return '<td class="ok" data-pdf="' + esc(cc.rda.id) + '" title="' + esc(cc.numero) + '"' + (cc.atraso ? ' style="background:#fff1e6;color:#a34600"' : '') + '>✓' + (cc.atraso ? '<br><small>+' + cc.atraso + 'd</small>' : '') + '</td>';
             if (cc.pap) return '<td class="ok" data-pap="1" title="Entregue em papel">✓</td>';
             if (cc.status === 'Pendente') return '<td class="pend" title="' + esc(cc.sit) + '">✗</td>';
-            if (cc.status === 'No prazo') return '<td style="background:#fff8e1;color:#a36b00;font-weight:700" title="Prazo ' + esc(br(cc.prazo.slice(0, 10)) + ' 12:00') + '">…</td>';
+            if (cc.status === 'No prazo') return '<td style="background:#fff8e1;color:#a36b00;font-weight:700" title="Prazo ' + esc(br(cc.prazo.slice(0, 10)) + ' 09:00') + '">…</td>';
             return '<td class="na" title="' + esc(cc.sit + (cc.obs ? ' – ' + cc.obs : '')) + '"><small>' + esc(CT.ABREV[cc.sit] || cc.sit.slice(0, 3)) + '</small></td>';
           }).join('') + '</tr>';
-        }).join('') + '</tbody></table></div><p class="small muted">✓ entregue (toque para abrir o PDF; laranja = com atraso; azul = consta no RDA de outro encarregado) · … ainda no prazo (até 12:00 do próximo dia de atividade) · ✗ atrasado · siglas = situação que não cobra RDA (DSR, FER, F.C = folga de campo, PAR, CHU, N/T, PAP = papel…)</p></div>';
+        }).join('') + '</tbody></table></div><p class="small muted">✓ entregue (toque para abrir o PDF; laranja = com atraso; azul = consta no RDA de outro encarregado) · … ainda no prazo (até 09:00 do próximo dia de atividade) · ✗ atrasado · siglas = situação que não cobra RDA (DSR, FER, F.C = folga de campo, PAR, CHU, N/T, PAP = papel…)</p></div>';
       } else x = '<div class="card" id="supmapa"><p class="empty" style="margin:0">Carregando o mapa de recebimento…</p></div>';
       var l = D.rdas.filter(function (r) { return meus[r.enc]; }).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : a.enc.localeCompare(b.enc); });
       var sm = function (f) { return l.reduce(function (t, r) { return t + (Number(r[f]) || 0); }, 0); }, fo = D.forms.filter(function (f) { return meus[f.enc]; }), sf = function (f) { return fo.reduce(function (t, o) { return t + (Number(o[f]) || 0); }, 0); };
@@ -2723,7 +2723,7 @@
     ['👋', 'Bem-vindo ao RDA digital', 'Aqui você faz o RDA do dia pelo celular, mesmo <b>sem internet</b> no campo. Quando o celular pegar sinal, tudo é enviado sozinho.'],
     ['👷', 'Sua equipe já vem pronta', 'Ao escolher seu nome, sua equipe aparece com o status do dia anterior. Toque no <b>status</b> só de quem mudou (falta, atestado…). O horário entra sozinho; toque nele se houve extensão.'],
     ['📋', 'Atividades e fotos', 'Toque em <b>"Fiz hoje"</b> na programação da semana ou em <b>"+ Adicionar atividade"</b>. Escolha a área, o projeto e o TAG, e tire as fotos como evidência.'],
-    ['✍️', 'Assine e envie', 'Preencha o tempo, equipamentos e paralisações, assine (desenhando, digitando ou com foto) e toque em <b>📤 Enviar RDA</b>. Prazo: até <b>12:00 do próximo dia de trabalho</b>.'],
+    ['✍️', 'Assine e envie', 'Preencha o tempo, equipamentos e paralisações, assine (desenhando, digitando ou com foto) e toque em <b>📤 Enviar RDA</b>. Prazo: até <b>09:00 do próximo dia de trabalho</b>.'],
     ['⏱', 'Hora extra', 'O botão laranja <b>HORA EXTRA</b> fica no topo. Extensão: peça até as 13:00 do dia. Sábado, domingo e feriado: envie a escala até as 13:00 do último dia útil antes.'],
     ['🔔', 'Ative as notificações', 'Assim você recebe lembretes de RDA atrasado, respostas da hora extra e avisos da obra. <br><button class="btn orange block" id="tnotif" style="margin-top:10px">Ativar notificações</button>'],
     ['📲', 'Instale no celular', 'Deixe o RDA com ícone na tela, como um aplicativo. No iPhone isso é necessário para as notificações.<br><button class="btn block" id="tinst" style="margin-top:10px">Instalar no celular</button>']
