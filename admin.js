@@ -89,7 +89,7 @@
     A.date = A.date || today(); A.de = A.de || today(); A.ate = A.ate || today();
     var minhas = ABAS.filter(function (x) { return podeAba(x[0]); });
     if (A.user.legado) minhas = [];
-    var extra = A.user.mestre ? [['whats', '📲 WhatsApp'], ['usuarios', '👤 Usuários']] : [['conta', '🔑 Minha senha']];
+    var extra = [['links', '🔗 Links']].concat(A.user.mestre ? [['whats', '📲 WhatsApp'], ['usuarios', '👤 Usuários']] : [['conta', '🔑 Minha senha']]);
     if (location.hash === '#whats') { if (A.user.mestre) A.tab = 'whats'; try { history.replaceState(null, '', '#admin'); } catch (e) { } }
     if (!minhas.concat(extra).some(function (x) { return x[0] === A.tab; })) A.tab = (minhas[0] || extra[0])[0];
     $root.innerHTML = '<div class="tabs">' + minhas.concat(extra).map(function (x) { return '<button data-t="' + x[0] + '">' + x[1] + '</button>'; }).join('') + (minhas.length ? '<button data-t="ajuda">❓</button>' : '') + '<button data-t="sair">Sair</button></div>' +
@@ -99,7 +99,7 @@
       b.onclick = function () { if (b.dataset.t === 'sair') { sair(); return; } A.tab = b.dataset.t; render(); };
     });
     if (A.tab === 'ajuda') { A.tab = 'entregas'; tourAdmin(true); }
-    if (A.tab === 'whats') whats(); else if (A.tab === 'usuarios') usuarios(); else if (A.tab === 'conta') minhaConta(); else if (A.tab === 'entregas') entregas(); else if (A.tab === 'exportar') exportar(); else if (A.tab === 'feriados') feriados(); else if (A.tab === 'he') horasExtras(); else if (A.tab === 'juntas') juntas(); else if (A.tab === 'punch') punchAdm(); else if (A.tab === 'cabos') cabosAdm(); else if (A.tab === 'avisos') avisos(); else if (A.tab === 'msg') mensagens(); else if (A.tab === 'folgas') folgas(); else if (A.tab === 'cadastro') cadastro(); else importar();
+    if (A.tab === 'links') linksAba(); else if (A.tab === 'whats') whats(); else if (A.tab === 'usuarios') usuarios(); else if (A.tab === 'conta') minhaConta(); else if (A.tab === 'entregas') entregas(); else if (A.tab === 'exportar') exportar(); else if (A.tab === 'feriados') feriados(); else if (A.tab === 'he') horasExtras(); else if (A.tab === 'juntas') juntas(); else if (A.tab === 'punch') punchAdm(); else if (A.tab === 'cabos') cabosAdm(); else if (A.tab === 'avisos') avisos(); else if (A.tab === 'msg') mensagens(); else if (A.tab === 'folgas') folgas(); else if (A.tab === 'cadastro') cadastro(); else importar();
   }
 
   function login() {
@@ -121,6 +121,29 @@
 
   window.addEventListener('hashchange', function () { if (location.hash === '#whats' && A.user && A.user.mestre) render(); });
   /* ---------- 📲 mensagens prontas para o grupo de WhatsApp (só o mestre) ---------- */
+  /* ---------- 🔗 links para copiar e distribuir ---------- */
+  function linksAba() {
+    var base = location.href.replace(/admin\.html.*$/, '').replace(/[#?].*$/, '');
+    var L = [
+      ['app', '📱 App do encarregado', base, 'Encarregados de campo: RDA do dia, escala / hora extra, folgas. Também para quem preenche os 📝 Formulários de campo (cabos, solda, armação, punch): abre o mesmo app e toca em FORMULÁRIOS DE CAMPO.',
+        'Bom dia! Segue o link do app do RDA – Projeto Almas. Abra no celular, escolha o seu nome e, no menu do navegador, toque em "Adicionar à tela inicial" para ficar como aplicativo:\n'],
+      ['sup', '👔 Página do supervisor', base + 'supervisor.html', 'Supervisores: veem as equipes ligadas a eles, RDAs, escalas, formulários e punch list.',
+        'Bom dia! Segue o link da página do supervisor – Projeto Almas. Digite o seu nome e adicione à tela inicial do celular:\n'],
+      ['adm', '🛠 Administração', base + 'admin.html', 'Só para quem tem usuário do ADM (planejamento).',
+        'Segue o link da Administração do RDA – Projeto Almas (entre com o seu usuário e senha):\n']
+    ];
+    var el = document.getElementById('adm');
+    el.innerHTML = '<div class="card"><p class="small muted" style="margin:0">Copie o link ou a mensagem pronta e mande para cada grupo. Pelo botão WhatsApp a mensagem já abre pronta para escolher o contato ou grupo.</p></div>' +
+      L.map(function (x) {
+        return '<div class="card"><div class="card-h"><h2>' + x[1] + '</h2></div><p class="small muted" style="margin-top:0">' + esc(x[3]) + '</p>' +
+          '<div style="display:flex;gap:8px"><input readonly id="lk_' + x[0] + '" value="' + esc(x[2]) + '" style="flex:1"><button class="btn sm" data-lcp="' + x[0] + '" style="flex:0 0 auto">Copiar</button></div>' +
+          '<div class="row" style="margin-top:8px"><button class="btn sm ghost" data-lmsg="' + x[0] + '">📋 Copiar mensagem pronta</button><a class="btn sm ok" style="text-decoration:none;text-align:center" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(x[4] + x[2]) + '">📲 WhatsApp</a></div></div>';
+      }).join('');
+    var cp = function (t) { var ok = function () { done('Copiado ✓'); }; try { navigator.clipboard.writeText(t).then(ok, function () { fb(t); ok(); }); } catch (e) { fb(t); ok(); } };
+    var fb = function (t) { var ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (e) { } ta.remove(); };
+    [].forEach.call(el.querySelectorAll('[data-lcp]'), function (b) { b.onclick = function () { var i = document.getElementById('lk_' + b.dataset.lcp); i.select(); cp(i.value); }; });
+    [].forEach.call(el.querySelectorAll('[data-lmsg]'), function (b) { b.onclick = function () { var x = L.filter(function (y) { return y[0] === b.dataset.lmsg; })[0]; cp(x[4] + x[2]); }; });
+  }
   function whats() {
     var el = document.getElementById('adm');
     A.wRda = A.wRda || addDays(today(), -1); A.wHe = A.wHe || today();
@@ -1923,10 +1946,86 @@
     api('admin_supList').then(function (r) {
       box.innerHTML = '<div class="card"><div class="card-h"><h2>👔 Página dos supervisores</h2></div><p class="small muted" style="margin-top:0">O supervisor abre o link e digita só o nome dele (como está no campo Supervisor do cadastro dos encarregados). Ele vê só os encarregados ligados a ele: equipes, RDAs, escalas, formulários e o punch list completo. Pode dar baixa no punch, mudar pessoas entre os encarregados dele, comentar os RDAs e fazer a escala/hora extra dos encarregados dele.</p>' +
         '<label class="f">Link para mandar ao supervisor</label><div style="display:flex;gap:8px"><input id="suplink" readonly value="' + esc(supLink()) + '" style="flex:1"><button class="btn sm" id="supcp">Copiar</button></div></div>' +
-        '<div class="card"><div class="card-h"><h2>Supervisores no cadastro</h2></div>' + (r.supervisores.map(function (s) { return '<div class="rdaline"><div class="tx"><b>' + esc(s.nome) + '</b><small>' + esc(s.encs.join(', ')) + '</small></div></div>'; }).join('') || '<p class="empty">Nenhum supervisor no cadastro dos encarregados.</p>') +
-        '<p class="small muted" style="margin:8px 0 0">Para mudar quem é supervisor de quem, edite o encarregado em <b>Encarregados</b> (campo Supervisor).</p></div>';
+        '<div id="supcad"></div>';
       document.getElementById('supcp').onclick = function () { var i = document.getElementById('suplink'); i.select(); try { navigator.clipboard.writeText(i.value); } catch (e) { document.execCommand('copy'); } done('Link copiado ✓'); };
+      supLideranca(r.cadastro || []);
     }).catch(cadErro);
+  }
+  /* liderança: quem lidera cada supervisor, cadastro próprio e equipes de cada um */
+  function supLideranca(L) {
+    A.supCad = L;
+    var box = document.getElementById('supcad'); if (!box) return;
+    var ativos = L.filter(function (s) { return s.ativo; }), inat = L.filter(function (s) { return !s.ativo; });
+    var gr = {}; ativos.forEach(function (s) { var k = s.lider || ''; (gr[k] = gr[k] || []).push(s); });
+    var linha = function (s) {
+      var eq = s.encs.length + ' equipe(s)' + (s.setores.length ? ' · ' + s.setores.length + ' setor(es)' : '');
+      return '<div class="rdaline"><div class="tx" data-sup="' + esc(s.nome) + '" style="cursor:pointer"><b>' + esc(s.nome) + '</b>' + (s.cadastrado ? '' : ' <span class="tag" style="background:#fff4e5;color:#b26a00">sem cadastro</span>') +
+        '<small style="display:block">' + esc([s.disciplina, eq, s.telefone].filter(Boolean).join(' · ')) + '</small>' +
+        (s.encs.length || s.setores.length ? '<small class="muted" style="display:block">' + esc(s.encs.map(function (e) { return e.curto; }).concat(s.setores.map(function (e) { return '🏢 ' + e.disciplina; })).join(', ')) + '</small>' : '') + '</div>' +
+        '<button class="btn sm ghost" data-supeq="' + esc(s.nome) + '" style="flex:0 0 auto">Equipes</button></div>';
+    };
+    var lideres = Object.keys(gr).sort(function (a, b) { return (a ? 0 : 1) - (b ? 0 : 1) || a.localeCompare(b); });
+    box.innerHTML = '<div class="card"><div class="card-h"><h2>Liderança dos supervisores</h2></div>' +
+      '<p class="small muted" style="margin-top:0">Toque no nome para editar o cadastro e o líder. Em <b>Equipes</b> você escolhe quais encarregados e setores ficam com ele (vale para a página do supervisor, o quadro de equipes e os avisos).</p>' +
+      '<button class="btn" id="supnovo">＋ Novo supervisor</button></div>' +
+      lideres.map(function (k) {
+        var cargo = gr[k].map(function (s) { return s.cargoLider; }).filter(Boolean)[0] || '';
+        return '<div class="card"><div class="card-h"><h2>' + (k ? '👤 ' + esc(k) + (cargo ? ' <span class="muted small">&nbsp;· ' + esc(cargo) + '</span>' : '') : 'Sem líder definido') + '</h2><span class="muted small">' + gr[k].length + ' supervisor(es)</span></div>' + gr[k].map(linha).join('') + '</div>';
+      }).join('') +
+      (inat.length ? '<div class="card"><div class="card-h"><h2>Supervisores inativos</h2></div>' + inat.map(linha).join('') + '</div>' : '') +
+      (L.length ? '' : '<p class="empty">Nenhum supervisor ainda.</p>');
+    document.getElementById('supnovo').onclick = function () { supForm(null); };
+    [].forEach.call(box.querySelectorAll('[data-sup]'), function (d) { d.onclick = function () { supForm(L.filter(function (s) { return s.nome === d.dataset.sup; })[0]); }; });
+    [].forEach.call(box.querySelectorAll('[data-supeq]'), function (d) { d.onclick = function () { supEquipes(d.dataset.supeq); }; });
+  }
+  function supForm(s) {
+    var novo = !s; s = s || { nome: '', disciplina: '', chapa: '', telefone: '', lider: '', cargoLider: '', ativo: true };
+    var L = A.supCad || [], lids = {}; L.forEach(function (x) { if (x.lider) lids[x.lider] = x.cargoLider || ''; if (x.nome !== s.nome) lids[x.nome] = lids[x.nome] || 'SUPERVISOR'; });
+    var cargos = {}; ['COORDENADOR', 'GERENTE DE OBRA', 'ENGENHEIRO', 'SUPERVISOR GERAL'].concat(L.map(function (x) { return x.cargoLider; })).forEach(function (c) { if (c) cargos[c] = 1; });
+    var disc = (A.encCad && A.encCad.disciplinas) || [];
+    var b = sheetUI('<h3>' + (novo ? '＋ Novo supervisor' : '👔 ' + esc(s.nome)) + '</h3>' + (s.cadastrado === false ? '<p class="small muted" style="margin-top:0">Ele já aparece no campo Supervisor dos encarregados. Salve para criar o cadastro dele.</p>' : '') +
+      '<label class="f" style="margin-top:0">Nome</label><input id="spn" value="' + esc(s.nome) + '" autocapitalize="characters">' +
+      '<label class="f">Disciplina</label><input id="spd" value="' + esc(s.disciplina) + '" autocapitalize="characters" list="spdl"><datalist id="spdl">' + disc.map(function (d) { return '<option value="' + esc(d) + '">'; }).join('') + '</datalist>' +
+      '<div class="row"><div><label class="f">Chapa</label><input id="spc" value="' + esc(s.chapa) + '" inputmode="numeric"></div><div><label class="f">Telefone</label><input id="spt" value="' + esc(s.telefone) + '" inputmode="tel"></div></div>' +
+      '<label class="f">Líder (a quem ele responde)</label><input id="spl" value="' + esc(s.lider) + '" autocapitalize="characters" list="spll" placeholder="Nome do coordenador / gerente"><datalist id="spll">' + Object.keys(lids).sort().map(function (n) { return '<option value="' + esc(n) + '">' + esc(lids[n]) + '</option>'; }).join('') + '</datalist>' +
+      '<label class="f">Cargo do líder</label><input id="spg" value="' + esc(s.cargoLider) + '" autocapitalize="characters" list="spgl"><datalist id="spgl">' + Object.keys(cargos).sort().map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>' +
+      '<label class="chk" style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="spa"' + (s.ativo ? ' checked' : '') + '> Ativo</label>' +
+      (!novo && s.nome ? '<p class="small muted">Se mudar o nome, as equipes ligadas a ele passam para o nome novo.</p>' : '') +
+      '<div class="row" style="margin-top:14px"><button class="btn" id="spok">' + (novo ? 'Cadastrar' : 'Salvar') + '</button>' + (novo ? '' : '<button class="btn ghost" id="speq">Equipes</button>') + '</div>');
+    b.querySelector('#spok').onclick = function () {
+      var v = { nome: b.querySelector('#spn').value, disciplina: b.querySelector('#spd').value, chapa: b.querySelector('#spc').value, telefone: b.querySelector('#spt').value, lider: b.querySelector('#spl').value, cargoLider: b.querySelector('#spg').value, ativo: b.querySelector('#spa').checked };
+      if (!v.nome.trim()) return done('Informe o nome');
+      if (!v.ativo && s.ativo && (s.encs || []).length && !confirm(s.nome + ' ainda tem ' + s.encs.length + ' equipe(s). Desativar mesmo assim? (as equipes continuam com ele até você mudar em Equipes)')) return;
+      busy('Salvando…');
+      api('admin_supCad', { orig: novo || s.cadastrado === false ? (s.nome || '') : s.nome, s: v }, 120000).then(function (r) { closeUI(); done('Salvo ✓'); supLideranca(r.cadastro); }).catch(function (e) { done('Erro: ' + e.message); });
+    };
+    var be = b.querySelector('#speq'); if (be) be.onclick = function () { supEquipes(s.nome); };
+  }
+  function supEquipes(nome) {
+    busy('Carregando equipes…');
+    api('admin_encList').then(function (j) {
+      done('');
+      A.encCad = j;
+      var lst = j.encarregados.filter(function (e) { return e.ativo && !e.equipeDe; }), N = String(nome).toUpperCase();
+      var meu = function (e) { return String(e.supervisor || '').toUpperCase() === N; };
+      var item = function (e) {
+        var out = e.supervisor && !meu(e) ? '<small style="color:#b26a00">hoje com ' + esc(e.supervisor) + '</small>' : !e.supervisor ? '<small class="muted">sem supervisor</small>' : '';
+        return '<label class="person" style="cursor:pointer"><input type="checkbox" data-se="' + esc(e.nome) + '"' + (meu(e) ? ' checked' : '') + ' style="width:22px;height:22px;min-height:0;flex:0 0 22px"><div class="pinfo"><b>' + esc(e.setor ? '🏢 ' + e.disciplina : e.curto || e.nome) + '</b><small>' + esc(e.setor ? e.nome + (e.local ? ' · ' + e.local : '') : e.disciplina + ' · ' + e.nome) + '</small>' + out + '</div></label>';
+      };
+      var campo = lst.filter(function (e) { return !e.setor; }).sort(function (a, b) { return (a.disciplina + a.nome).localeCompare(b.disciplina + b.nome); }), st = lst.filter(function (e) { return e.setor; }).sort(function (a, b) { return a.disciplina.localeCompare(b.disciplina); });
+      var b = sheetUI('<h3>Equipes de ' + esc(nome) + '</h3><p class="small muted" style="margin-top:0">Marque quem fica com ele. Marcar alguém que está com outro supervisor passa a equipe para ' + esc(nome) + '. Desmarcar deixa a equipe sem supervisor.</p>' +
+        '<input id="seq" placeholder="Procurar…" style="margin-bottom:8px"><h4 style="margin:8px 0 4px">Encarregados de campo</h4>' + campo.map(item).join('') +
+        (st.length ? '<h4 style="margin:12px 0 4px">Setores (não operacionais)</h4>' + st.map(item).join('') : '') +
+        '<div class="row" style="margin-top:14px;position:sticky;bottom:0;background:#fff;padding:8px 0"><button class="btn" id="seok">Salvar</button></div>');
+      b.querySelector('#seq').oninput = function () { var q = U().norm(this.value); [].forEach.call(b.querySelectorAll('label.person'), function (l) { l.style.display = !q || U().norm(l.innerText).indexOf(q) >= 0 ? '' : 'none'; }); };
+      b.querySelector('#seok').onclick = function () {
+        var m = [].filter.call(b.querySelectorAll('[data-se]'), function (c) { return c.checked; }).map(function (c) { return c.dataset.se; });
+        var tira = lst.filter(function (e) { return e.supervisor && !meu(e) && m.indexOf(e.nome) >= 0; });
+        if (tira.length && !confirm('Vão passar para ' + nome + ':\n' + tira.map(function (e) { return '• ' + (e.curto || e.nome) + ' (hoje com ' + e.supervisor + ')'; }).join('\n') + '\n\nConfirma?')) return;
+        busy('Salvando…');
+        api('admin_supEquipes', { sup: nome, encs: m }, 120000).then(function (r) { closeUI(); done('Salvo ✓ ' + r.entraram + ' entrou(aram), ' + r.sairam + ' saiu(ram)'); supLideranca(r.cadastro); }).catch(function (e) { done('Erro: ' + e.message); });
+      };
+    }).catch(function (e) { done('Erro: ' + e.message); });
   }
   /* ----- 📝 quem pode abrir cada formulário de campo ----- */
   var FORMS_ADM = [['cabos', '🔌 Lançamento de cabos'], ['solda', '🔥 Solda de juntas e suportes'], ['arm', '🧱 Montagem de armação'], ['punch', '📋 Punch list'], ['he', '⏰ Escala / hora extra']];
@@ -2144,12 +2243,14 @@
     Promise.all([api('admin_encList'), api('admin_efeList')]).then(function (x) {
       A.encCad = x[0]; A.efeCad = x[1];
       var j = x[0], ef = x[1], setores = j.encarregados.filter(function (e) { return e.setor; });
-      var h = '<div class="card"><p style="margin-top:0">Setores de apoio (gerência, planejamento, suprimentos, ADM, SSMA…) ficam fora do app, do supervisor e da cobrança de RDA. Aqui você só organiza quem está em cada setor.</p>' +
+      var h = '<div class="card"><p style="margin-top:0">Setores não operacionais (canteiro, escritório da cidade, motoristas, operadores, gerência, ADM, SSMA…) não fazem RDA: ficam fora do app e da cobrança. Cada setor tem um responsável, um local e, se quiser, um supervisor (aparece no quadro de equipes dele). Hora extra deles: ⏱ Horas extras → ＋ Lançar escala / extensão.</p>' +
         '<div class="row" style="flex-wrap:wrap"><button class="btn" id="stnovo">＋ Novo setor</button><button class="btn ghost" id="stconv">↪ Transformar encarregado em setor</button></div>' +
         '<button class="btn ghost block" id="stpdf" style="margin-top:8px">🖨 Quadro de equipes (PDF)</button></div>';
-      setores.filter(function (e) { return e.ativo; }).sort(function (a, b) { return a.disciplina.localeCompare(b.disciplina); }).forEach(function (e) {
+      var locAnt = null;
+      setores.filter(function (e) { return e.ativo; }).sort(function (a, b) { return ((a.local || 'ZZ') + a.disciplina).localeCompare((b.local || 'ZZ') + b.disciplina); }).forEach(function (e) {
+        if (e.local !== locAnt) { locAnt = e.local; var nl = setores.filter(function (x) { return x.ativo && x.local === e.local; }), np = ef.pessoas.filter(function (p) { return nl.some(function (x) { return x.nome === p.enc; }); }).length; h += '<h3 style="margin:16px 4px 6px">📍 ' + esc(e.local || 'Sem local definido') + ' <span class="muted small">· ' + nl.length + ' setor(es) · ' + np + ' pessoa(s)</span></h3>'; }
         var ps = ef.pessoas.filter(function (p) { return p.enc === e.nome; }).sort(function (a, b) { return a.nome.localeCompare(b.nome); });
-        h += '<details class="card"><summary style="cursor:pointer"><b>🏢 ' + esc(e.disciplina) + '</b> <span class="muted small">· resp. ' + esc(e.nome) + ' · ' + ps.length + ' pessoa(s)</span></summary>' +
+        h += '<details class="card"><summary style="cursor:pointer"><b>🏢 ' + esc(e.disciplina) + '</b> <span class="muted small">· resp. ' + esc(e.nome) + (e.supervisor ? ' · sup. ' + esc(e.supervisor) : '') + ' · ' + ps.length + ' pessoa(s)</span></summary>' +
           ps.map(function (p) { return '<div class="rdaline"><div class="tx"><b>' + esc(p.nome) + '</b><small>' + esc(p.chapa) + ' · ' + esc(p.funcao || '–') + '</small></div></div>'; }).join('') +
           '<div class="row" style="margin-top:8px"><button class="btn sm" data-stadd="' + esc(e.nome) + '">＋ Pessoas</button><button class="btn sm ghost" data-sted="' + esc(e.nome) + '">Editar setor</button></div></details>';
       });
@@ -2176,7 +2277,7 @@
     }).catch(cadErro);
   }
   function setorSalva(e, mud, msg, novo) {
-    var v = { nome: e.nome, curto: e.curto, disciplina: e.disciplina, supervisor: e.supervisor || '', modelo: e.modelo || 'PADRAO', cobra: false, papel: false, armacao: !!e.armacao, solda: !!e.solda, equipeDe: '', ativo: e.ativo !== false, setor: true };
+    var v = { nome: e.nome, curto: e.curto, disciplina: e.disciplina, supervisor: e.supervisor || '', modelo: e.modelo || 'PADRAO', cobra: false, papel: false, armacao: !!e.armacao, solda: !!e.solda, equipeDe: '', ativo: e.ativo !== false, setor: true, local: e.local || '' };
     Object.assign(v, mud);
     busy('Salvando…');
     api('admin_encSave', { orig: novo ? '' : e.nome, e: v, historico: false }, 120000).then(function () { closeUI(); done(msg); cadSetor(); }).catch(function (x) { done('Erro: ' + x.message); });
@@ -2186,11 +2287,14 @@
     var b = sheetUI('<h3>' + (novo ? 'Novo setor' : 'Setor ' + esc(e.disciplina)) + '</h3>' +
       '<label class="f" style="margin-top:0">Nome do setor</label><input id="sn" value="' + esc(e.disciplina) + '" autocapitalize="characters" placeholder="Ex.: PLANEJAMENTO" list="snl"><datalist id="snl">' + j.disciplinas.map(function (d) { return '<option value="' + esc(d) + '">'; }).join('') + '</datalist>' +
       '<label class="f">Responsável</label>' + (novo ? '<input id="sr" autocapitalize="characters" placeholder="Nome de quem responde pelo setor">' : '<p style="margin:4px 0"><b>' + esc(e.nome) + '</b></p>') +
+      '<label class="f">Local</label><select id="sl"><option value="">— escolha —</option>' + ['CANTEIRO DE OBRA', 'ESCRITÓRIO DA CIDADE', 'FRENTE DE OBRA'].map(function (l) { return '<option' + (e.local === l ? ' selected' : '') + '>' + l + '</option>'; }).join('') + '</select>' +
+      '<label class="f">Supervisor (opcional)</label><select id="ss"><option value="">Sem supervisor</option>' + j.supervisores.concat((A.supCad || []).filter(function (x) { return x.ativo; }).map(function (x) { return x.nome; })).filter(function (x, i, a) { return x && a.indexOf(x) === i; }).sort().map(function (n) { return '<option' + (String(e.supervisor || '').toUpperCase() === n.toUpperCase() ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>' +
       '<div class="row" style="margin-top:14px;flex-wrap:wrap">' + (novo ? '' : '<button class="btn ghost" id="svolta">↩ Voltar a ser encarregado de campo</button><button class="btn ' + (e.ativo ? 'danger' : 'ghost') + '" id="sat">' + (e.ativo ? 'Desativar' : 'Reativar') + '</button>') + '<button class="btn" id="sok">' + (novo ? 'Criar' : 'Salvar') + '</button></div>');
     b.querySelector('#sok').onclick = function () {
       var sn = b.querySelector('#sn').value.trim(); if (!sn) return done('Informe o nome do setor');
-      if (novo) { var r = b.querySelector('#sr').value.trim() || sn; setorSalva({ nome: r, curto: r.split(' ')[0], disciplina: sn }, {}, 'Setor criado ✓', true); }
-      else setorSalva(e, { disciplina: sn }, 'Salvo ✓');
+      var lc = b.querySelector('#sl').value, sp = b.querySelector('#ss').value;
+      if (novo) { var r = b.querySelector('#sr').value.trim() || sn; setorSalva({ nome: r, curto: r.split(' ')[0], disciplina: sn, local: lc, supervisor: sp }, {}, 'Setor criado ✓', true); }
+      else setorSalva(e, { disciplina: sn, local: lc, supervisor: sp }, 'Salvo ✓');
     };
     var vb = b.querySelector('#svolta'); if (vb) vb.onclick = function () { if (confirm(e.nome + ' volta para a lista de encarregados de campo (app e supervisor). Confira depois a cobrança de RDA no cadastro dele.')) setorSalva(e, { setor: false }, 'Voltou para encarregados ✓'); };
     var at = b.querySelector('#sat'); if (at) at.onclick = function () { if (!e.ativo || confirm('Desativar o setor ' + e.disciplina + '? As pessoas continuam vinculadas até você movê-las.')) setorSalva(e, { ativo: !e.ativo }, e.ativo ? 'Desativado ✓' : 'Reativado ✓'); };
@@ -2256,7 +2360,7 @@
     });
     var orf = Object.keys(porEnc).filter(function (k) { return k !== 'SEM EQUIPE' && !conhecidos[k]; });
     if (orf.length) grupos.push({ titulo: 'OUTRAS EQUIPES (encarregado inativo ou fora do cadastro)', equipes: orf.sort().map(function (k) { return { sup: '', enc: k, pessoas: ordena(k, porEnc[k]) }; }) });
-    if (o.setores) { var st = info.filter(function (e) { return e.setor; }).sort(function (a, b) { return a.disciplina.localeCompare(b.disciplina); }); if (st.length) grupos.push({ titulo: 'SETORES DE APOIO', sub: st.length + ' setor(es)', equipes: st.map(function (e) { return eqDe(e, { rotSup: 'RESPONSÁVEL', sup: e.nome, rotulo: 'SETOR', enc: e.disciplina }); }) }); }
+    if (o.setores) { var st = info.filter(function (e) { return e.setor; }).sort(function (a, b) { return ((a.local || 'ZZ') + a.disciplina).localeCompare((b.local || 'ZZ') + b.disciplina); }); if (st.length) grupos.push({ titulo: 'SETORES DE APOIO', sub: st.length + ' setor(es)', equipes: st.map(function (e) { return eqDe(e, { rotSup: 'RESPONSÁVEL', sup: e.nome, rotulo: 'SETOR', enc: e.disciplina + (e.local ? ' – ' + e.local : '') }); }) }); }
     if (o.sem && (porEnc['SEM EQUIPE'] || []).length) { var se = porEnc['SEM EQUIPE']; grupos.push({ titulo: 'SEM EQUIPE', sub: se.length + ' pessoa(s) aguardando equipe', equipes: [{ sup: '–', enc: 'SEM EQUIPE', pessoas: ordena('~', se).map(function (p) { p.lider = 0; return p; }) }] }); }
     return { titulo: 'QUADRO DE EQUIPES POR ' + (o.modo === 'sup' ? 'SUPERVISOR' : 'DISCIPLINA'), grupos: grupos };
   }
