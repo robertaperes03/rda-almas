@@ -4,7 +4,7 @@
   var U = function () { return window.RDA_UTIL; };
   var lsGet = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
   var lsSet = function (k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { } };
-  var A = { pass: lsGet('rda_admin_tok') || '', user: (function () { try { return JSON.parse(lsGet('rda_admin_user') || 'null'); } catch (e) { return null; } })(), tab: 'entregas', date: null, dias: 7, todos: false, de: null, ate: null, list: null };
+  var A = { pass: lsGet('rda_admin_tok') || '', user: (function () { try { return JSON.parse(lsGet('rda_admin_user') || 'null'); } catch (e) { return null; } })(), tab: 'entregas', grupo: {}, date: null, dias: 7, todos: false, de: null, ate: null, list: null };
   var DIAS = ['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB'];
   var DIAS_EXT = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
   var ABREV = { 'SEM ESCALA': 'S/E', 'DOMINGO / DSR': 'DSR', 'FERIADO': 'FER', 'FOLGA DE CAMPO': 'F.C', 'SEM ATIVIDADE': 'S/A', 'PARALISAÇÃO': 'PAR', 'PARALISAÇÃO CLIMÁTICA': 'CHU', 'AGUARDANDO LIBERAÇÃO': 'AG.L', 'FOLGA': 'FOL', 'FÉRIAS': 'FÉR', 'ATESTADO / MÉDICO': 'ATE', 'FALTA JUSTIFICADA': 'F.J', 'NÃO TEM RDA': 'N/T', 'ENTREGUE EM PAPEL': 'PAP', 'ANTES DO INÍCIO': '—' };
@@ -27,6 +27,7 @@
     if ($root) render();
   }
   var ABAS = [['entregas', '📊 Recebimento'], ['exportar', '📄 RDAs e exportação'], ['importar', '⬆️ Importar'], ['he', '⏱ Horas extras'], ['juntas', '🔥 Juntas'], ['punch', '📋 Punch list'], ['cabos', '🔌 Cabos'], ['avisos', '🔔 Avisos'], ['msg', '✉️ Mensagens'], ['folgas', '🏖 Folgas'], ['feriados', '📅 Feriados'], ['cadastro', '🗂 Cadastro base']];
+  var GRUPOS_ADM = [['rda', '📊 RDAs', ['entregas', 'exportar', 'importar']], ['esc', '📅 Escalas', ['he', 'folgas', 'feriados']], ['campo', '🛠 Campo', ['juntas', 'punch', 'cabos']], ['com', '💬 Comunicação', ['avisos', 'msg', 'whats', 'links']], ['cad', '🗂 Cadastro', ['cadastro', 'usuarios', 'conta']]];
   function podeAba(t) { var u = A.user; return !!u && (u.mestre || (u.abas || []).indexOf(t) >= 0); }
   function loadScript(src) {
     return new Promise(function (res, rej) {
@@ -91,12 +92,18 @@
     if (A.user.legado) minhas = [];
     var extra = [['links', '🔗 Links']].concat(A.user.mestre ? [['whats', '📲 WhatsApp'], ['usuarios', '👤 Usuários']] : [['conta', '🔑 Minha senha']]);
     if (location.hash === '#whats') { if (A.user.mestre) A.tab = 'whats'; try { history.replaceState(null, '', '#admin'); } catch (e) { } }
-    if (!minhas.concat(extra).some(function (x) { return x[0] === A.tab; })) A.tab = (minhas[0] || extra[0])[0];
-    $root.innerHTML = '<div class="tabs">' + minhas.concat(extra).map(function (x) { return '<button data-t="' + x[0] + '">' + x[1] + '</button>'; }).join('') + (minhas.length ? '<button data-t="ajuda">❓</button>' : '') + '<button data-t="sair">Sair</button></div>' +
+    var todas = minhas.concat(extra), tem = {}; todas.forEach(function (x) { tem[x[0]] = x[1]; });
+    if (!todas.some(function (x) { return x[0] === A.tab; })) A.tab = (minhas[0] || extra[0])[0];
+    // abas agrupadas: cada grupo mostra só as partes que o usuário pode ver
+    var grupos = GRUPOS_ADM.map(function (g) { return [g[0], g[1], g[2].filter(function (t) { return tem[t]; })]; }).filter(function (g) { return g[2].length; });
+    var gAt = grupos.filter(function (g) { return g[2].indexOf(A.tab) >= 0; })[0] || grupos[0];
+    if (gAt) A.grupo[gAt[0]] = A.tab;
+    $root.innerHTML = '<div class="tabs">' + grupos.map(function (g) { return '<button data-g="' + g[0] + '"' + (g === gAt ? ' class="sel"' : '') + '>' + g[1] + '</button>'; }).join('') + (minhas.length ? '<button data-t="ajuda">❓</button>' : '') + '<button data-t="sair">Sair</button></div>' +
+      (gAt && gAt[2].length > 1 ? '<div class="chips" id="subabas" style="margin:-4px 0 10px">' + gAt[2].map(function (t) { return '<button data-t="' + t + '"' + (t === A.tab ? ' class="sel"' : '') + '>' + tem[t] + '</button>'; }).join('') + '</div>' : '') +
       '<p class="small muted" style="margin:-4px 0 8px">Conectado como <b>' + esc(A.user.legado ? 'acesso antigo (senha única)' : A.user.nome + ' (' + A.user.login + ')') + '</b></p><div id="adm"></div>';
-    [].forEach.call($root.querySelectorAll('.tabs button'), function (b) {
-      b.classList.toggle('sel', b.dataset.t === A.tab);
-      b.onclick = function () { if (b.dataset.t === 'sair') { sair(); return; } A.tab = b.dataset.t; render(); };
+    [].forEach.call($root.querySelectorAll('[data-g]'), function (b) { b.onclick = function () { var g = grupos.filter(function (x) { return x[0] === b.dataset.g; })[0]; A.tab = A.grupo[g[0]] && g[2].indexOf(A.grupo[g[0]]) >= 0 ? A.grupo[g[0]] : g[2][0]; render(); }; });
+    [].forEach.call($root.querySelectorAll('.tabs [data-t], #subabas [data-t]'), function (b) {
+      b.onclick = function () { if (b.dataset.t === 'sair') { sair(); return; } if (b.dataset.t === 'ajuda') { tourAdmin(true); return; } A.tab = b.dataset.t; render(); };
     });
     if (A.tab === 'ajuda') { A.tab = 'entregas'; tourAdmin(true); }
     if (A.tab === 'links') linksAba(); else if (A.tab === 'whats') whats(); else if (A.tab === 'usuarios') usuarios(); else if (A.tab === 'conta') minhaConta(); else if (A.tab === 'entregas') entregas(); else if (A.tab === 'exportar') exportar(); else if (A.tab === 'feriados') feriados(); else if (A.tab === 'he') horasExtras(); else if (A.tab === 'juntas') juntas(); else if (A.tab === 'punch') punchAdm(); else if (A.tab === 'cabos') cabosAdm(); else if (A.tab === 'avisos') avisos(); else if (A.tab === 'msg') mensagens(); else if (A.tab === 'folgas') folgas(); else if (A.tab === 'cadastro') cadastro(); else importar();
@@ -2052,6 +2059,19 @@
   function cadErro(e) { var b = document.getElementById('cadbox'); if (b) b.innerHTML = '<div class="alert bad">' + esc(e.message) + '</div>'; }
 
   /* ----- encarregados ----- */
+  function encProprioUI() {
+    busy('Conferindo…');
+    api('admin_encProprio', {}, 120000).then(function (r) {
+      done('');
+      var b = sheetUI('<h3>👷 Encarregados na própria equipe</h3>' +
+        (r.movidos.length ? '<p><b>' + r.movidos.length + '</b> colocado(s) agora na própria equipe: ' + esc(r.movidos.map(function (x) { return x.nome; }).join(', ')) + '</p>' : '<p class="small muted">Ninguém estava sem equipe.</p>') +
+        (r.conflitos.length ? '<h4 style="margin:12px 0 4px">Estão na equipe de outro encarregado</h4>' + r.conflitos.map(function (x, i) { return '<div class="rdaline"><div class="tx"><b>' + esc(x.nome) + '</b><small>hoje na equipe de ' + esc(x.equipe) + '</small></div><button class="btn sm" data-cfm="' + i + '" style="flex:0 0 auto">Mover p/ própria</button></div>'; }).join('') : '') +
+        (r.semEfetivo.length ? '<h4 style="margin:12px 0 4px">Não achei no efetivo pelo nome</h4><p class="small muted" style="margin-top:0">Confira se o nome no cadastro do encarregado é igual ao do efetivo: ' + esc(r.semEfetivo.join(', ')) + '</p>' : '') +
+        '<div class="row" style="margin-top:12px"><button class="btn" id="cfok">Fechar</button></div>');
+      b.querySelector('#cfok').onclick = function () { closeUI(); cadEnc(); };
+      [].forEach.call(b.querySelectorAll('[data-cfm]'), function (bt) { bt.onclick = function () { var x = r.conflitos[+bt.dataset.cfm]; bt.disabled = true; api('admin_efeMover', { chapas: [x.chapa], enc: x.propria }, 60000).then(function () { bt.textContent = '✓ Movido'; }).catch(function (e) { bt.disabled = false; done('Erro: ' + e.message); }); }; });
+    }).catch(function (e) { done('Erro: ' + e.message); });
+  }
   function cadEnc(j) {
     var box = document.getElementById('cadbox');
     if (!j) return api('admin_encList').then(function (r) { A.encCad = r; cadEnc(r); }).catch(cadErro);
@@ -2064,7 +2084,7 @@
     };
     var grupos = {}; ativos.forEach(function (e) { (grupos[e.disciplina] = grupos[e.disciplina] || []).push(e); });
     var h = '<div class="card"><div class="row" style="align-items:center"><input id="ebusca" placeholder="🔍 Procurar" value="' + esc(f) + '"><button class="btn" id="enovo" style="flex:0 0 auto">＋ Novo</button></div>' +
-      '<p class="small muted" style="margin-bottom:0">' + ativos.length + ' na lista do app. Toque num nome para editar, desativar ou mudar o modelo de RDA. Equipes de apoio (gerência, planejamento, suprimentos…) ficam em 🏢 Setores.</p></div>';
+      '<p class="small muted" style="margin-bottom:0">' + ativos.length + ' na lista do app. Toque num nome para editar, desativar ou mudar o modelo de RDA. Equipes de apoio (gerência, planejamento, suprimentos…) ficam em 🏢 Setores.</p><button class="btn sm ghost" id="eproprio" style="margin-top:8px">👷 Conferir encarregados na própria equipe</button></div>';
     Object.keys(grupos).sort().forEach(function (d) {
       h += '<div class="card"><div class="card-h"><h2>' + esc(d) + ' <span class="muted small">(' + grupos[d].length + ')</span></h2></div>' + grupos[d].sort(function (a, b) { return a.nome.localeCompare(b.nome); }).map(linha).join('') + '</div>';
     });
@@ -2073,6 +2093,7 @@
     box.innerHTML = h;
     var eb = document.getElementById('ebusca');
     eb.oninput = function () { A.encBusca = eb.value; var pos = eb.selectionStart; cadEnc(j); var n = document.getElementById('ebusca'); n.focus(); n.setSelectionRange(pos, pos); };
+    document.getElementById('eproprio').onclick = encProprioUI;
     document.getElementById('enovo').onclick = function () { encForm(null, j); };
     [].forEach.call(box.querySelectorAll('[data-ed]'), function (r) { r.onclick = function () { encForm(j.encarregados.filter(function (e) { return e.nome === r.dataset.ed; })[0], j); }; });
   }
@@ -2607,6 +2628,7 @@
 
   /* ---------- ajuda da administração ---------- */
   var TOUR_ADM = [
+    ['🧭', 'Abas agrupadas', 'As abas ficam em 5 grupos: <b>📊 RDAs</b> (recebimento, exportação, importar), <b>📅 Escalas</b> (horas extras, folgas, feriados), <b>🛠 Campo</b> (juntas, punch list, cabos), <b>💬 Comunicação</b> (avisos, mensagens, links) e <b>🗂 Cadastro</b>. Dentro de cada grupo, os botões logo abaixo levam às partes.'],
     ['📊', 'Recebimento', 'Mostra quem entregou o RDA, quem está no prazo (até 09:00 do próximo dia de atividade) e quem está atrasado. Toque num dia sem RDA para marcar a situação (folga de campo, paralisação…). Em <b>"Quem faz RDA"</b> você escolhe quem é cobrado.'],
     ['📄', 'RDAs e exportação', 'Escolha o período e baixe o <b>PDF</b> (no modelo do RDA impresso, com as fotos) ou a <b>planilha</b> com todos os registros e o controle de recebimento.'],
     ['⏱', 'Horas extras', 'Aprove ou reprove os pedidos de extensão e escala. Daqui saem as <b>permissões</b> em PDF e a lista nominal do dia.'],
