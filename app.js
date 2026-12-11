@@ -2220,8 +2220,10 @@
     if (!D) { $app.innerHTML = '<div class="card"><p class="empty" style="margin:0">Carregando…</p></div>'; supLoad().then(function (d) { if (d) renderSup(); }); return; }
     var q = norm(S.supQ || ''), encs = D.encarregados.filter(function (e) { return !q || norm(e.nome + ' ' + e.curto + ' ' + e.disciplina).indexOf(q) >= 0; }), meus = {};
     encs.forEach(function (e) { meus[e.nome] = 1; });
-    var tabs = [['rda', '📄 RDAs'], ['rs', '📊 Resumos'], ['pg', '🗓 Programação'], ['he', '⏰ Escalas'], ['fo', '📝 Formulários'], ['eq', '👥 Equipes'], ['pu', '📋 Punch']];
+    var nSem = (D.semEquipe || []).length;
+    var tabs = [['rda', '📄 RDAs'], ['rs', '📊 Resumos'], ['pg', '🗓 Programação'], ['he', '⏰ Escalas'], ['fo', '📝 Formulários'], ['eq', '👥 Equipes' + (nSem ? ' · 🙋 ' + nSem : '')], ['pu', '📋 Punch']];
     var h = '<div class="rdahead"><div class="num">👔 SUPERVISOR</div><div class="who">' + esc(D.nome) + '</div><div class="meta">' + D.encarregados.length + ' encarregado(s) · ' + D.pessoas.length + ' pessoa(s)</div></div>' +
+      (nSem && S.st !== 'eq' ? '<button id="supsemb" style="all:unset;display:block;box-sizing:border-box;width:100%;cursor:pointer;background:#fff4e5;border:2px dashed #e8a400;border-radius:12px;padding:10px 12px;margin-bottom:10px"><b>🙋 ' + nSem + ' pessoa(s) sem equipe</b><br><small>Toque para ver a lista e colocar quem trabalha com os seus encarregados.</small></button>' : '') +
       '<div class="card" style="padding:10px"><div class="grid2"><div><label class="f" style="margin-top:0">De</label><input type="date" id="sude" style="width:100%;min-width:0;box-sizing:border-box" value="' + esc(D.de) + '"></div><div><label class="f" style="margin-top:0">Até</label><input type="date" id="suate" style="width:100%;min-width:0;box-sizing:border-box" value="' + esc(D.ate) + '"></div></div>' +
       '<div class="row" style="margin-top:6px;flex-wrap:wrap;gap:6px"><button class="btn sm ghost" data-spr="0">Só o dia</button><button class="btn sm ghost" data-spr="6">7 dias</button><button class="btn sm ghost" data-spr="14">15 dias</button><button class="btn sm ghost" data-spr="30">31 dias</button></div>' +
       '<div class="search" style="margin:8px 0 0"><input id="suq" placeholder="Buscar encarregado" value="' + esc(S.supQ || '') + '"></div></div>' +
@@ -2229,6 +2231,7 @@
       '<div class="bottombar"><button class="btn ghost" id="supsai">Sair</button><button class="btn ghost" id="supatu">🔄 Atualizar</button></div>';
     $app.innerHTML = h;
     [].forEach.call(document.querySelectorAll('[data-stab]'), function (b) { b.onclick = function () { S.st = b.dataset.stab; renderSup(); }; });
+    var bsb = document.getElementById('supsemb'); if (bsb) bsb.onclick = function () { S.st = 'eq'; S.supSemAb = true; renderSup(); var el = document.getElementById('supsem'); if (el) el.scrollIntoView(); };
     document.getElementById('supsai').onclick = function () { if (!confirm('Sair? Para entrar de novo é só digitar o nome.')) return; S.sup = null; S.supD = null; DB.del('kv', 'supAuth'); DB.del('kv', 'supD'); render(); };
     document.getElementById('supatu').onclick = function () { S.supCtl = null; S.supHq = null; S.supFr = null; S.supPg = null; toast('Atualizando…', 1500); supLoad().then(function () { renderSup(); toast('Atualizado ✓', 1500); }); };
     var mudaData = function (de, ate) {
@@ -2358,11 +2361,11 @@
       [].forEach.call(c.querySelectorAll('[data-fo]'), function (b) { b.onclick = function () { var k = b.dataset.fo.split('|'); supAbreForm(k[0], k[1]); }; });
     } else if (S.st === 'eq') {
       var ultRda = {}; D.rdas.forEach(function (r) { if (!ultRda[r.enc] || r.date > ultRda[r.enc]) ultRda[r.enc] = r.date; });
-      var sem = (D.semEquipe || []).slice().sort(function (a, b) { return a.nome.localeCompare(b.nome); }), semAb = S.supSemAb, sete = addDays(D.hoje, -7);
+      var sem = (D.semEquipe || []).slice().sort(function (a, b) { return (a.st === 'PRESENTE' ? 0 : 1) - (b.st === 'PRESENTE' ? 0 : 1) || a.nome.localeCompare(b.nome); }), semAb = S.supSemAb !== false, sete = addDays(D.hoje, -7);
       var nfs = function (s) { return norm(s).trim(); }, discS = function (p) { var m = p.disciplina && p.disciplina !== 'SEM EQUIPE' ? p.disciplina : ''; return { m: m, s: (D.sugestao || {})[nfs(p.funcao)] || '' }; };
       x += '<button class="btn block ghost" id="supqd" style="margin-bottom:10px">🖨 Quadro das minhas equipes (PDF)</button>';
       x += '<div class="card" style="padding:12px;border:2px dashed #e8a400"><button id="supsem" style="all:unset;display:flex;justify-content:space-between;align-items:center;width:100%;cursor:pointer"><span><b style="font-size:17px">🙋 Sem equipe</b><br><small class="muted">Veja se alguém é da sua disciplina: coloque na equipe ou só marque a disciplina. 💡 sugestão pela função · 🏷 disciplina marcada</small></span><span style="font-size:22px;font-weight:700;color:#a34600">' + sem.length + ' <small style="font-size:13px">' + (semAb ? '▲' : '▼') + '</small></span></button>' +
-        (semAb ? '<div style="margin-top:8px">' + (sem.map(function (p) { var dd = discS(p); return '<div class="person"><div class="pinfo"><b>' + esc(p.nome) + (p.em >= sete ? ' <span class="statebadge" style="background:#fff4e5;color:#a34600">🆕</span>' : '') + '</b><small>' + esc(p.funcao || '–') + (p.mo ? ' · ' + esc(p.mo) : '') + (dd.m ? ' · 🏷 ' + esc(dd.m) : dd.s ? ' · 💡 ' + esc(dd.s) : '') + '</small></div><div style="display:flex;gap:4px;flex-direction:column"><button class="btn sm" data-sqe="' + esc(p.chapa) + '">＋ Equipe</button><button class="btn sm ghost" data-sqd="' + esc(p.chapa) + '">🏷 Disciplina</button></div></div>'; }).join('') || '<p class="empty">Ninguém sem equipe</p>') + '</div>' : '') + '</div>';
+        (semAb ? '<div style="margin-top:8px">' + (sem.map(function (p) { var dd = discS(p); return '<div class="person"><div class="pinfo"><b>' + esc(p.nome) + (p.em >= sete ? ' <span class="statebadge" style="background:#fff4e5;color:#a34600">🆕</span>' : '') + '</b><small>' + (p.st ? (p.st === 'PRESENTE' ? '✅ presente' : esc(p.st.toLowerCase())) + ' · ' : '') + esc(p.funcao || '–') + (p.mo ? ' · ' + esc(p.mo) : '') + (dd.m ? ' · 🏷 ' + esc(dd.m) : dd.s ? ' · 💡 ' + esc(dd.s) : '') + '</small></div><div style="display:flex;gap:4px;flex-direction:column"><button class="btn sm" data-sqe="' + esc(p.chapa) + '">＋ Equipe</button><button class="btn sm ghost" data-sqd="' + esc(p.chapa) + '">🏷 Disciplina</button></div></div>'; }).join('') || '<p class="empty">Ninguém sem equipe</p>') + '</div>' : '') + '</div>';
       encs.forEach(function (e) {
         var ps = D.pessoas.filter(function (p) { return p.enc === (e.equipeDe || e.nome); }).sort(function (a, b) { return a.nome.localeCompare(b.nome); });
         var aberto = S.supAb && S.supAb[e.nome];
@@ -2371,7 +2374,7 @@
       });
       c.innerHTML = x || '<div class="card"><p class="empty" style="margin:0">Nenhum encarregado encontrado.</p></div>';
       document.getElementById('supqd').onclick = supQuadro;
-      var bs = document.getElementById('supsem'); if (bs) bs.onclick = function () { S.supSemAb = !S.supSemAb; var y = window.scrollY; renderSup(); window.scrollTo(0, y); };
+      var bs = document.getElementById('supsem'); if (bs) bs.onclick = function () { S.supSemAb = !(S.supSemAb !== false); var y = window.scrollY; renderSup(); window.scrollTo(0, y); };
       var acSem = function (acao, par, msg) {
         if (!navigator.onLine) return toast('Precisa de internet', 3000);
         toast('Salvando…', 3000);
