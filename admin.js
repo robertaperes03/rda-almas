@@ -1966,7 +1966,7 @@
     var gr = {}; ativos.forEach(function (s) { var k = s.lider || ''; (gr[k] = gr[k] || []).push(s); });
     var linha = function (s) {
       var eq = s.encs.length + ' equipe(s)' + (s.setores.length ? ' · ' + s.setores.length + ' setor(es)' : '');
-      return '<div class="rdaline"><div class="tx" data-sup="' + esc(s.nome) + '" style="cursor:pointer"><b>' + esc(s.nome) + '</b>' + (s.cadastrado ? '' : ' <span class="tag" style="background:#fff4e5;color:#b26a00">sem cadastro</span>') +
+      return '<div class="rdaline"><div class="tx" data-sup="' + esc(s.nome) + '" style="cursor:pointer"><b>' + esc(s.nome) + '</b>' + (s.geral ? ' <span class="tag" style="background:#e8f0fe;color:#1a56c4">⭐ geral · todas as disciplinas</span>' : '') + (s.cadastrado ? '' : ' <span class="tag" style="background:#fff4e5;color:#b26a00">sem cadastro</span>') +
         '<small style="display:block">' + esc([s.disciplina, eq, s.telefone].filter(Boolean).join(' · ')) + '</small>' +
         (s.encs.length || s.setores.length ? '<small class="muted" style="display:block">' + esc(s.encs.map(function (e) { return e.curto; }).concat(s.setores.map(function (e) { return '🏢 ' + e.disciplina; })).join(', ')) + '</small>' : '') + '</div>' +
         '<button class="btn sm ghost" data-supeq="' + esc(s.nome) + '" style="flex:0 0 auto">Equipes</button></div>';
@@ -1996,11 +1996,12 @@
       '<div class="row"><div><label class="f">Chapa</label><input id="spc" value="' + esc(s.chapa) + '" inputmode="numeric"></div><div><label class="f">Telefone</label><input id="spt" value="' + esc(s.telefone) + '" inputmode="tel"></div></div>' +
       '<label class="f">Líder (a quem ele responde)</label><input id="spl" value="' + esc(s.lider) + '" autocapitalize="characters" list="spll" placeholder="Nome do coordenador / gerente"><datalist id="spll">' + Object.keys(lids).sort().map(function (n) { return '<option value="' + esc(n) + '">' + esc(lids[n]) + '</option>'; }).join('') + '</datalist>' +
       '<label class="f">Cargo do líder</label><input id="spg" value="' + esc(s.cargoLider) + '" autocapitalize="characters" list="spgl"><datalist id="spgl">' + Object.keys(cargos).sort().map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>' +
-      '<label class="chk" style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="spa"' + (s.ativo ? ' checked' : '') + '> Ativo</label>' +
+      '<label class="chk" style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="spgeral"' + (s.geral ? ' checked' : '') + '> ⭐ Supervisor geral: vê todas as disciplinas na página do supervisor</label>' +
+      '<label class="chk" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="spa"' + (s.ativo ? ' checked' : '') + '> Ativo</label>' +
       (!novo && s.nome ? '<p class="small muted">Se mudar o nome, as equipes ligadas a ele passam para o nome novo.</p>' : '') +
       '<div class="row" style="margin-top:14px"><button class="btn" id="spok">' + (novo ? 'Cadastrar' : 'Salvar') + '</button>' + (novo ? '' : '<button class="btn ghost" id="speq">Equipes</button>') + '</div>');
     b.querySelector('#spok').onclick = function () {
-      var v = { nome: b.querySelector('#spn').value, disciplina: b.querySelector('#spd').value, chapa: b.querySelector('#spc').value, telefone: b.querySelector('#spt').value, lider: b.querySelector('#spl').value, cargoLider: b.querySelector('#spg').value, ativo: b.querySelector('#spa').checked };
+      var v = { nome: b.querySelector('#spn').value, disciplina: b.querySelector('#spd').value, chapa: b.querySelector('#spc').value, telefone: b.querySelector('#spt').value, lider: b.querySelector('#spl').value, cargoLider: b.querySelector('#spg').value, ativo: b.querySelector('#spa').checked, geral: b.querySelector('#spgeral').checked };
       if (!v.nome.trim()) return done('Informe o nome');
       if (!v.ativo && s.ativo && (s.encs || []).length && !confirm(s.nome + ' ainda tem ' + s.encs.length + ' equipe(s). Desativar mesmo assim? (as equipes continuam com ele até você mudar em Equipes)')) return;
       busy('Salvando…');
