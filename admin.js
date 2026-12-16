@@ -2561,7 +2561,7 @@
     var emOutra = function (e) { return !(porEnc[e.nome] || []).length && Object.keys(porEnc).some(function (k) { return k !== e.nome && k !== 'DESLIGADO' && porEnc[k].some(function (p) { return window.mesmoNome(p.nome, e.nome); }); }); };
     var eqDe = function (e, extra) {
       var ps = ordena(e.nome, porEnc[e.nome] || []), cob = info.filter(function (x) { return x.equipeDe === e.nome; }).map(function (x) { return x.curto || x.nome; });
-      return Object.assign({ disc: e.disciplina || '', local: e.local || (e.setor ? '' : 'OBRA'), sup: e.supervisor || '', enc: e.nome, obs: cob.length ? 'RDA também por ' + cob.join(', ') : '', pessoas: ps, mod: ps.filter(function (p) { return p.mo === 'MOD'; }).length, moi: ps.filter(function (p) { return p.mo === 'MOI'; }).length }, extra || {});
+      return Object.assign({ disc: e.disciplina || '', local: e.local || (e.setor ? '' : 'FRENTE DE OBRA'), sup: e.supervisor || '', enc: e.nome, obs: cob.length ? 'RDA também por ' + cob.join(', ') : '', pessoas: ps, mod: ps.filter(function (p) { return p.mo === 'MOD'; }).length, moi: ps.filter(function (p) { return p.mo === 'MOI'; }).length }, extra || {});
     };
     var campo = info.filter(function (e) { return !e.setor && !e.equipeDe && !emOutra(e); }), gr = {}, conhecidos = {};
     info.forEach(function (e) { conhecidos[e.nome] = 1; });
@@ -2574,7 +2574,7 @@
     });
     var orf = Object.keys(porEnc).filter(function (k) { return k !== 'SEM EQUIPE' && !conhecidos[k]; });
     if (orf.length) grupos.push({ titulo: 'OUTRAS EQUIPES (encarregado inativo ou fora do cadastro)', equipes: orf.sort().map(function (k) { return { sup: '', enc: k, pessoas: ordena(k, porEnc[k]) }; }) });
-    if (o.setores) { var st = info.filter(function (e) { return e.setor; }).sort(function (a, b) { return ((a.local || 'ZZ') + a.disciplina).localeCompare((b.local || 'ZZ') + b.disciplina); }); if (st.length) grupos.push({ titulo: 'SETORES DE APOIO', sub: st.length + ' setor(es)', equipes: st.map(function (e) { return eqDe(e, { rotSup: 'RESPONSÁVEL', sup: e.nome, rotulo: 'SETOR', enc: e.disciplina + (e.local ? ' – ' + e.local : '') }); }) }); }
+    if (o.setores) { var st = info.filter(function (e) { return e.setor; }).sort(function (a, b) { return ((a.local || 'ZZ') + a.disciplina).localeCompare((b.local || 'ZZ') + b.disciplina); }); if (st.length) grupos.push({ titulo: 'SETORES DE APOIO', sub: st.length + ' setor(es)', equipes: st.map(function (e) { return eqDe(e, { rotSup: 'RESPONSÁVEL', sup: e.nome, rotulo: 'SETOR', enc: e.disciplina + (e.local ? ' – ' + e.local : ''), encLista: e.disciplina }); }) }); }
     if (o.sem && (porEnc['SEM EQUIPE'] || []).length) { var se = porEnc['SEM EQUIPE']; grupos.push({ titulo: 'SEM EQUIPE', sub: se.length + ' pessoa(s) aguardando equipe', equipes: [{ sup: '–', enc: 'SEM EQUIPE', pessoas: ordena('~', se).map(function (p) { p.lider = 0; return p; }) }] }); }
     return { titulo: 'QUADRO DE EQUIPES POR ' + (o.modo === 'sup' ? 'SUPERVISOR' : 'DISCIPLINA'), grupos: grupos };
   }
@@ -2611,11 +2611,10 @@
     var C = [], M = [], r = 0, put = function (rr, c, v, st) { C.push([rr, c, v, st]); }, mg = function (r1, c1, r2, c2, v, st) { for (var i = r1; i <= r2; i++) for (var j = c1; j <= c2; j++) put(i, j, i === r1 && j === c1 ? v : '', st); if (r2 > r1 || c2 > c1) M.push([r1, c1, r2, c2]); };
     // cabeçalho no modelo do Organograma: logo, título e Contrato/Data Status/PMO/REV
     var H = {};
-    mg(0, 0, 3, 1, '', 27);
-    mg(0, 2, 3, 4, D.titulo + '\n' + 'PABH 059 25 - AURA MINERALS - BRITAGEM - ALMAS-TO', 35);
-    put(0, 5, 'Contrato:', 25); put(1, 5, 'PABH 059 25', 26); put(2, 5, 'Data Status:', 25); put(3, 5, emitido, 26);
+    mg(0, 0, 3, 0, '', 27);
+    mg(0, 1, 3, 4, D.titulo + '\n' + 'PABH 059 25 - AURA MINERALS - BRITAGEM - ALMAS-TO', 35);
+    put(0, 5, 'Contrato:', '36:7'); put(1, 5, 'PABH 059 25', '37:11'); put(2, 5, 'Data Status:', '36:7'); put(3, 5, emitido, '37:11');
     put(0, 6, 'PMO', 26); put(1, 6, 'ORGANOGRAMA', 26); put(2, 6, 'REV.:00', 26); put(3, 6, 'PÁGINA: 1 DE 1', 26);
-    [0, 1, 2, 3].forEach(function (i) { H[i] = 30; });
     r = 5;
     var bloco = function (eq, c, y) {
       mg(y, c, y, c, (eq.rotSup || 'SUPERVISOR') + ':', 5); mg(y, c + 1, y, c + 2, eq.sup || '–', 6); y++;
@@ -2631,19 +2630,21 @@
       for (var i = 0; i < g.equipes.length; i += 2) { var y1 = bloco(g.equipes[i], 0, r), y2 = g.equipes[i + 1] ? bloco(g.equipes[i + 1], 4, r) : r; r = Math.max(y1, y2) + 1; }
       r++;
     });
-    return { cells: C, merges: M, widths: [14, 40, 32, 3, 14, 40, 32], heights: H, landscape: true, img: logo ? { data: logo, c: 0, r: 0, dx: 30, dy: 26, w: 300, h: 81 } : null };
+    return { cells: C, merges: M, widths: [32.1, 40, 32, 3, 14, 40, 32], heights: H, landscape: true, frame: true, img: logo ? { data: logo, c: 0, r: 0, dx: 6, dy: 7, w: 218, h: 59 } : null };
   }
+  // local de trabalho na lista: o nome cadastrado (CANTEIRO DE OBRA, ESCRITÓRIO DA CIDADE, FRENTE DE OBRA)
+  function localTrab(l) { return String(l || '').toUpperCase() || '-'; }
   function quadroXlsx(o, ef) {
     busy('Montando a planilha…');
     Promise.all([quadroEf(ef), loadScript('jszip.min.js').then(function () { return loadScript('xlsxw.js'); }), toDataURL('logo.jpg').catch(function () { return ''; })]).then(function (x) {
-      var L = quadroDados(x[0], o), logo = x[2], emit = br(today()), usados = {}, lista = [['Quadro', 'Grupo', 'Supervisor / Responsável', 'Encarregado / Setor', 'Matrícula', 'Nome', 'Função', 'MOD/MOI', 'Líder']];
+      var L = quadroDados(x[0], o), logo = x[2], emit = br(today()), usados = {}, lista = [['Quadro', 'Disciplina', 'Supervisor / Responsável', 'Encarregado / Setor', 'Local de trabalho', 'Matrícula', 'Nome', 'Função', 'MOD/MOI', 'Líder']];
       if (!L.length) throw new Error('nada para mostrar');
       var abas = L.map(function (D) {
         var n = String(D.nome || 'Quadro').replace(/[\\\/\?\*\[\]:]/g, ' ').slice(0, 28), k = n, i = 2; while (usados[k.toUpperCase()]) k = n.slice(0, 26) + ' ' + i++; usados[k.toUpperCase()] = 1;
-        D.grupos.forEach(function (g) { g.equipes.forEach(function (eq) { eq.pessoas.forEach(function (q) { lista.push([D.nome || '', g.titulo, eq.sup || '', eq.enc || '', q.chapa, q.nome, q.funcao, q.mo || '', q.lider ? 'SIM' : '']); }); }); });
+        D.grupos.forEach(function (g) { g.equipes.forEach(function (eq) { eq.pessoas.forEach(function (q) { lista.push([D.nome || '', eq.disc || g.titulo, eq.sup || '', eq.encLista || eq.enc || '', localTrab(q.local || eq.local), q.chapa, q.nome, q.funcao, q.mo || '', q.lider ? 'SIM' : '']); }); }); });
         return Object.assign({ name: k }, quadroAba(D, emit, logo));
       });
-      abas.push({ name: 'Lista', rows: lista, head: { titulo: 'LISTA NOMINAL POR EQUIPE', emitido: emit }, img: logo ? { data: logo, c: 0, r: 0, dx: 12, dy: 18, w: 260, h: 70 } : null });
+      abas.push({ name: 'Lista', rows: lista, head: { titulo: 'LISTA NOMINAL POR EQUIPE', emitido: emit }, img: logo ? { data: logo, c: 0, r: 0, dx: 6, dy: 7, w: 218, h: 59 } : null });
       return window.makeXlsx(abas).then(function (blob) { download(blob, quadroArq(o, 'xlsx')); done('Planilha pronta ✓ (' + (lista.length - 1) + ' pessoas)'); });
     }).catch(function (e) { done('Erro: ' + e.message); });
   }

@@ -182,7 +182,7 @@
   }
   // RDA em papel de quem faz solda de juntas (ex.: Nilton): tabela de juntas no lugar das atividades
   function junRdaTable(p, r, ctx, verso) {
-    var AREAS = ['1011', '1015', '1026', '2050'], ws = [8, 11, 11, 11, 11, 16, 20, 10, 10, 10, 20, 56], h1 = 4.5, h2 = 4.5, RH = 6.4;
+    var AREAS = ['1011', '1015', '1026', '2050'], ws = [8, 11, 11, 11, 11, 44, 48, 10, 10, 10, 20], h1 = 4.5, h2 = 4.5, RH = 6.4;
     // tudo numa página só: as juntas e os suportes usam o espaço que sobra até as paralisações e as assinaturas
     // verso: a folha de trás inteira só para as juntas e os suportes
     var avail = verso ? BOT - p.y - 1 : BOT - p.y - (9.5 + (r._paN || 2) * 5 + 25) - 2, NS = verso ? 6 : 4, SRH = 6.4;
@@ -201,11 +201,10 @@
     p.cell('SITUAÇÃO (X)', x, y, 30, h1, { bold: true, fill: GRAY, size: 6 });
     ['P', 'R', 'S'].forEach(function (a, i) { p.cell(a, x + i * 10, y + h1, 10, h2, { bold: true, fill: GRAY, size: 7 }); }); x += 30;
     p.cell('SOLDADOR (item da equipe)', x, y, ws[10], h1 + h2, { bold: true, fill: GRAY, size: 5.5, wrap: true }); x += ws[10];
-    p.cell('OBSERVAÇÃO', x, y, ws[11], h1 + h2, { bold: true, fill: GRAY, size: 6.5 });
     p.y += h1 + h2;
     for (var i = 0; i < n; i++) {
       ensure(p, RH, r, ctx.logo, ctx.titulo);
-      p.cols([{ t: String(i + 1), size: 6, color: [110, 110, 110] }, '', '', '', '', '', '', '', '', '', '', ''], ws, p.y, RH, { size: 7 }); p.y += RH;
+      p.cols([{ t: String(i + 1), size: 6, color: [110, 110, 110] }, '', '', '', '', '', '', '', '', '', ''], ws, p.y, RH, { size: 7 }); p.y += RH;
     }
     // suportes (TAG do caderno de suportes: SE-área-número)
     p.y += 1.5;
