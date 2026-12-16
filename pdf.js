@@ -156,14 +156,15 @@
     }
   }
   // RDA em papel de quem faz solda de juntas (ex.: Nilton): tabela de juntas no lugar das atividades
-  function junRdaTable(p, r, ctx) {
+  function junRdaTable(p, r, ctx, verso) {
     var AREAS = ['1011', '1015', '1026', '2050'], ws = [8, 11, 11, 11, 11, 16, 20, 10, 10, 10, 20, 56], h1 = 4.5, h2 = 4.5, RH = 6.4;
     // tudo numa página só: as juntas e os suportes usam o espaço que sobra até as paralisações e as assinaturas
-    var avail = BOT - p.y - (9.5 + (r._paN || 2) * 5 + 25) - 2, NS = 4, SRH = 6.4;
+    // verso: a folha de trás inteira só para as juntas e os suportes
+    var avail = verso ? BOT - p.y - 1 : BOT - p.y - (9.5 + (r._paN || 2) * 5 + 25) - 2, NS = verso ? 6 : 4, SRH = 6.4;
     var conta = function () { return Math.floor((avail - (1.5 + 5 + 9 + NS * SRH) - 5 - h1 - h2) / RH); }, n = conta();
     if (n < 5) { NS = 3; RH = SRH = 5.6; n = conta(); }
     if (n < 4) { RH = SRH = 4.8; n = conta(); }
-    n = Math.max(2, Math.min(n, 14));
+    n = Math.max(2, verso ? n : Math.min(n, 14));
     ensure(p, 5 + h1 + h2 + RH * 3, r, ctx.logo, ctx.titulo);
     p.cell('SOLDA DE JUNTAS  –  uma linha por junta · X na área e na situação (P ponteada · R raiz · S soldada) · SOLDADOR = nº do ITEM na equipe', M, p.y, CW, 5, { bold: true, size: 6, align: 'left', fill: LGRAY }); p.y += 5;
     var x = M, y = p.y;
@@ -623,12 +624,11 @@
       var nt = (r.team || []).length, top = BOT - p.y - 8 - 1.5, lv = muro ? [[6, 6, 0, 0, 3], [5, 4, 0, 0, 2], [4, 3, 0, 0, 2], [3, 2, 0, 0, 1]]
         : [[6, 4, 6, 11, 3], [5, 3, 5, 9, 2], [4, 2, 4, 8, 2], [3, 2, 3, 7, 1]], es;
       for (var li = 0; li < lv.length; li++) {
-        var L = lv[li], oth = muro ? (9 + L[0] * 4.8 + 7 + 10 * 5 + 9.5 + L[1] * 5 + 25) : (9 + L[0] * 4.8 + 6 + L[2] * L[3] + 9.5 + L[1] * 5 + 25);
+        var L = lv[li], oth = muro ? (9 + L[0] * 4.8 + 7 + 10 * 5 + 9.5 + L[1] * 5 + 25) : (9 + L[0] * 4.8 + 6 + (r.juntasRda ? 0 : L[2] * L[3]) + 9.5 + L[1] * 5 + 25);
         es = { L: L, a: top - oth };
         if (es.a / (nt + L[4]) >= 3.8) break;
       }
       eqN = es.L[0]; paN = es.L[1]; r._atN = es.L[2]; r._atH = es.L[3];
-      if (r.juntasRda && !muro) { r._jx = Math.max(0, eqN - 3) * 4.8 + Math.max(0, paN - 2) * 5; eqN = Math.min(eqN, 3); paN = Math.min(paN, 2); } // mais linhas para as juntas
       rh = Math.min(4.8, es.a / (nt + es.L[4]));
       minRows = Math.max(nt + es.L[4], Math.floor(es.a / rh));
     }
@@ -638,9 +638,15 @@
     equipTable(p, r, eqN, rh, ctx);
     ligTable(p, r, ctx);
     r._paN = paN;
-    if (muro) muroAtivTable(p, r, ctx); else if (r.juntasRda) junRdaTable(p, r, ctx); else ativTable(p, r, ctx);
+    var verso = r.branco && r.juntasRda && !muro; // RDA em papel com solda: frente = RDA, verso = juntas e suportes
+    if (muro) muroAtivTable(p, r, ctx); else if (r.juntasRda && !verso) junRdaTable(p, r, ctx); else if (!verso) ativTable(p, r, ctx);
     paralTable(p, r, ctx, muro, paN);
     signBlock(p, r, opts.assinatura, ctx);
+    if (verso) {
+      doc.addPage(); p.y = M;
+      p.cell('VERSO  ·  SOLDA DE JUNTAS E SUPORTES  ·  ' + r.enc + '  ·  DATA: ____/____/______', M, p.y, CW, 8, { bold: true, fill: GRAY, size: 8.5 }); p.y += 9.5;
+      junRdaTable(p, r, ctx, true);
+    }
     if (r.armacao && r.armacao.length) { doc.addPage(); p.y = M; armPages(p, r, opts.logo); }
     if (window.temJuntas(r)) { doc.addPage(); p.y = M; junPages(p, r, opts.logo); }
     photoPages(p, r, opts.fotos, ctx);

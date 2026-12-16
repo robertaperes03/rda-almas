@@ -26,8 +26,8 @@
     A.pass = ''; A.user = null; lsSet('rda_admin_tok', null); lsSet('rda_admin_user', null); A.tab = 'entregas';
     if ($root) render();
   }
-  var ABAS = [['entregas', '📊 Recebimento'], ['exportar', '📄 RDAs e exportação'], ['importar', '⬆️ Importar'], ['he', '⏱ Horas extras'], ['juntas', '🔥 Juntas'], ['punch', '📋 Punch list'], ['cabos', '🔌 Cabos'], ['avisos', '🔔 Avisos'], ['msg', '✉️ Mensagens'], ['folgas', '🏖 Folgas'], ['feriados', '📅 Feriados'], ['cadastro', '🗂 Cadastro base']];
-  var GRUPOS_ADM = [['rda', '📊 RDAs', ['entregas', 'exportar', 'importar']], ['esc', '📅 Escalas', ['he', 'folgas', 'feriados']], ['campo', '🛠 Campo', ['juntas', 'punch', 'cabos']], ['com', '💬 Comunicação', ['avisos', 'msg', 'whats', 'links']], ['cad', '🗂 Cadastro', ['cadastro', 'usuarios', 'conta']]];
+  var ABAS = [['entregas', '📊 Recebimento'], ['exportar', '📄 RDAs e exportação'], ['importar', '⬆️ Importar'], ['he', '⏱ Horas extras'], ['juntas', '🔥 Juntas'], ['punch', '📋 Punch list'], ['rnp', '🧾 RNP'], ['cabos', '🔌 Cabos'], ['avisos', '🔔 Avisos'], ['msg', '✉️ Mensagens'], ['folgas', '🏖 Folgas'], ['feriados', '📅 Feriados'], ['cadastro', '🗂 Cadastro base']];
+  var GRUPOS_ADM = [['rda', '📊 RDAs', ['entregas', 'exportar', 'importar']], ['esc', '📅 Escalas', ['he', 'folgas', 'feriados']], ['campo', '🛠 Campo', ['juntas', 'punch', 'rnp', 'cabos']], ['com', '💬 Comunicação', ['avisos', 'msg', 'whats', 'links']], ['cad', '🗂 Cadastro', ['cadastro', 'usuarios', 'conta']]];
   function podeAba(t) { var u = A.user; return !!u && (u.mestre || (u.abas || []).indexOf(t) >= 0); }
   function loadScript(src) {
     return new Promise(function (res, rej) {
@@ -106,7 +106,7 @@
       b.onclick = function () { if (b.dataset.t === 'sair') { sair(); return; } if (b.dataset.t === 'ajuda') { tourAdmin(true); return; } A.tab = b.dataset.t; render(); };
     });
     if (A.tab === 'ajuda') { A.tab = 'entregas'; tourAdmin(true); }
-    if (A.tab === 'links') linksAba(); else if (A.tab === 'whats') whats(); else if (A.tab === 'usuarios') usuarios(); else if (A.tab === 'conta') minhaConta(); else if (A.tab === 'entregas') entregas(); else if (A.tab === 'exportar') exportar(); else if (A.tab === 'feriados') feriados(); else if (A.tab === 'he') horasExtras(); else if (A.tab === 'juntas') juntas(); else if (A.tab === 'punch') punchAdm(); else if (A.tab === 'cabos') cabosAdm(); else if (A.tab === 'avisos') avisos(); else if (A.tab === 'msg') mensagens(); else if (A.tab === 'folgas') folgas(); else if (A.tab === 'cadastro') cadastro(); else importar();
+    if (A.tab === 'links') linksAba(); else if (A.tab === 'whats') whats(); else if (A.tab === 'usuarios') usuarios(); else if (A.tab === 'conta') minhaConta(); else if (A.tab === 'entregas') entregas(); else if (A.tab === 'exportar') exportar(); else if (A.tab === 'feriados') feriados(); else if (A.tab === 'he') horasExtras(); else if (A.tab === 'juntas') juntas(); else if (A.tab === 'punch') punchAdm(); else if (A.tab === 'rnp') rnpAdm(); else if (A.tab === 'cabos') cabosAdm(); else if (A.tab === 'avisos') avisos(); else if (A.tab === 'msg') mensagens(); else if (A.tab === 'folgas') folgas(); else if (A.tab === 'cadastro') cadastro(); else importar();
   }
 
   function login() {
@@ -1117,6 +1117,163 @@
         return api('admin_cabosImport', { cabos: todos }, 180000).then(function (r) { done('Lista(s) de cabos importada(s) ✓ (' + r.n + ' cabos no formulário)'); cabosAdm(); });
       });
     }).catch(function (e) { done('Erro: ' + e.message); });
+  }
+
+  /* ---------- 🧾 RNP – Recursos não programados (FO-07-001): aprovar, PDF e planilha ---------- */
+  function rnpN(x) { var n = Number(String(x == null ? '' : x).replace(',', '.')); return isNaN(n) ? 0 : n; }
+  function rnpF(n) { return String(Math.round(n * 100) / 100).replace('.', ','); }
+  function rnpHHl(h) { return rnpN(h.qtd) * (rnpN(h.horas) + rnpN(h.he)) * (rnpN(h.dias) || 1); }
+  function rnpAdm() {
+    var el = document.getElementById('adm');
+    if (!A.rDe) { A.rAte = U().today ? U().today() : new Date().toISOString().slice(0, 10); var d0 = new Date(A.rAte + 'T12:00:00'); d0.setDate(d0.getDate() - 30); A.rDe = d0.toISOString().slice(0, 10); A.rSt = 'AGUARDANDO'; A.rOr = ''; }
+    el.innerHTML = '<div class="card"><div class="card-h"><h2>🧾 RNP – Recursos não programados</h2></div><p class="small muted" style="margin-top:0">Encarregados e supervisores lançam o RNP no app (funciona sem internet, com fotos). Aqui você aprova ou devolve para correção, baixa o PDF no modelo FO-07-001 e a planilha. Os RNPs também ficam nas abas <b>RNP</b> e <b>RNP_ITENS</b> da planilha do sistema.</p>' +
+      '<div class="grid2"><div><label class="f" style="margin-top:0">De</label><input type="date" id="rde" value="' + esc(A.rDe) + '"></div><div><label class="f" style="margin-top:0">Até</label><input type="date" id="rate" value="' + esc(A.rAte) + '"></div></div>' +
+      '<div class="chips" style="margin-top:8px" id="rstc">' + [['AGUARDANDO', '🕓 Aguardando'], ['APROVADA', '✓ Aprovados'], ['REPROVADA', '✗ Devolvidos'], ['', 'Todos']].map(function (x) { return '<button data-rst="' + x[0] + '"' + (A.rSt === x[0] ? ' class="sel"' : '') + '>' + x[1] + '</button>'; }).join('') + '</div>' +
+      '<select id="ror" style="margin-top:8px"><option value="">Todas as origens</option></select><div id="rres" style="margin-top:10px"><p class="empty">Carregando…</p></div></div><div id="rlist"></div>';
+    document.getElementById('rde').onchange = function () { A.rDe = this.value; rnpAdm(); };
+    document.getElementById('rate').onchange = function () { A.rAte = this.value; rnpAdm(); };
+    [].forEach.call(document.querySelectorAll('[data-rst]'), function (b) { b.onclick = function () { A.rSt = b.dataset.rst; rnpAdm(); }; });
+    api('admin_rnp', {}, 120000).then(function (D) {
+      var all = D.itens || [], ors = {};
+      all.forEach(function (x) { (x.origem || []).forEach(function (o) { ors[o] = 1; }); });
+      var sel = document.getElementById('ror'); sel.innerHTML += Object.keys(ors).sort().map(function (o) { return '<option' + (A.rOr === o ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('');
+      sel.onchange = function () { A.rOr = this.value; rnpAdm(); };
+      var per = all.filter(function (x) { return x.date >= A.rDe && x.date <= A.rAte && (!A.rOr || (x.origem || []).indexOf(A.rOr) >= 0); });
+      var vis = per.filter(function (x) { return !A.rSt || x.st === A.rSt; }).sort(function (a, b) { return (b.date + b.num).localeCompare(a.date + a.num); });
+      var ag = all.filter(function (x) { return x.st === 'AGUARDANDO'; });
+      var cnt = function (st) { return per.filter(function (x) { return x.st === st; }).length; };
+      var hhT = 0; per.forEach(function (x) { hhT += x.hhTot || 0; });
+      document.getElementById('rres').innerHTML = '<p style="margin:0">No período: <b>' + per.length + '</b> RNP(s) · ✓ ' + cnt('APROVADA') + ' aprovados · 🕓 ' + cnt('AGUARDANDO') + ' aguardando · ✗ ' + cnt('REPROVADA') + ' devolvidos · <b>' + rnpF(hhT) + ' HH</b></p>' +
+        '<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">' + (ag.length ? '<button class="btn sm ok" id="rapall">✓ Aprovar todos aguardando (' + ag.length + ')</button>' : '') + '<button class="btn sm" id="rxls">⬇️ Planilha do período</button><button class="btn sm" id="rpdfs">📄 PDF da lista (' + vis.length + ')</button></div>';
+      var L = document.getElementById('rlist');
+      L.innerHTML = vis.length ? vis.map(function (x) {
+        var s = x.st === 'APROVADA' ? ['✓ aprovado', '#1e8e3e'] : x.st === 'REPROVADA' ? ['✗ devolvido', '#d93025'] : ['🕓 aguardando', '#a16207'];
+        var pes = 0; (x.hh || []).forEach(function (h) { pes += rnpN(h.qtd); });
+        return '<div class="card"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(x.num) + ' · ' + br(x.date) + '</b><small style="color:' + s[1] + ';font-weight:700">' + s[0] + '</small></div>' +
+          '<div class="small" style="color:#0b2a5b;font-weight:700;margin-top:2px">' + esc((x.origem || []).join(' · ')) + '</div>' +
+          '<div style="margin:4px 0">' + esc(x.desc || '') + '</div>' +
+          '<div class="small muted">' + esc([x.area, (x.tags || []).join(', '), (x.desenhos || []).join(', ')].filter(String).join(' · ')) + '</div>' +
+          '<div class="small" style="margin-top:4px">Lançado por <b>' + esc(x.por) + '</b> (' + (x.papel === 'SUP' ? 'supervisor' : 'encarregado') + ') · Encarregado: ' + esc(x.enc) + ' · ' + pes + ' pessoa(s) · <b>' + rnpF(x.hhTot || 0) + ' HH</b>' + ((x.maq || []).length ? ' · ' + x.maq.length + ' equip.' : '') + ((x.mat || []).length ? ' · ' + x.mat.length + ' material(is)' : '') + '</div>' +
+          (x.st !== 'AGUARDANDO' && x.decPor ? '<div class="small muted">' + (x.st === 'APROVADA' ? 'Aprovado' : 'Devolvido') + ' por ' + esc(x.decPor) + ' em ' + esc(x.decEm) + (x.motivo ? ' – ' + esc(x.motivo) : '') + '</div>' : '') +
+          '<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">' + (x.st === 'AGUARDANDO' ? '<button class="btn sm ok" data-rap="' + esc(x.id) + '">Aprovar</button><button class="btn sm danger" data-rrp="' + esc(x.id) + '">Devolver</button>' : '') +
+          '<button class="btn sm ghost" data-rdt="' + esc(x.id) + '">🔎 Detalhes</button><button class="btn sm ghost" data-rpdf="' + esc(x.id) + '">📄 PDF</button>' + ((x.fotos || []).length ? '<button class="btn sm ghost" data-rfo="' + esc(x.id) + '">📷 Fotos (' + x.fotos.length + ')</button>' : '') + '</div></div>';
+      }).join('') : '<div class="card"><p class="empty" style="margin:0">Nenhum RNP com esses filtros.</p></div>';
+      var byId = function (id) { return all.filter(function (x) { return x.id === id; })[0]; };
+      var dec = function (ids, st, motivo) { busy('Salvando…'); api('admin_rnpDecide', { ids: ids, status: st, motivo: motivo || '' }).then(function () { done(st === 'APROVADA' ? 'Aprovado ✓' : 'Devolvido – quem lançou foi avisado'); rnpAdm(); }).catch(function (e) { done('Erro: ' + e.message); }); };
+      var pa = document.getElementById('rapall'); if (pa) pa.onclick = function () { if (confirm('Aprovar os ' + ag.length + ' RNPs aguardando?')) dec(ag.map(function (x) { return x.id; }), 'APROVADA'); };
+      [].forEach.call(L.querySelectorAll('[data-rap]'), function (b) { b.onclick = function () { dec([b.dataset.rap], 'APROVADA'); }; });
+      [].forEach.call(L.querySelectorAll('[data-rrp]'), function (b) { b.onclick = function () { var m = prompt('Motivo da devolução (quem lançou vai receber):'); if (m === null) return; dec([b.dataset.rrp], 'REPROVADA', m); }; });
+      [].forEach.call(L.querySelectorAll('[data-rdt]'), function (b) { b.onclick = function () { rnpDetalhe(byId(b.dataset.rdt)); }; });
+      [].forEach.call(L.querySelectorAll('[data-rpdf]'), function (b) { b.onclick = function () { rnpPdf([byId(b.dataset.rpdf)]); }; });
+      [].forEach.call(L.querySelectorAll('[data-rfo]'), function (b) { b.onclick = function () { rnpFotosVer(byId(b.dataset.rfo)); }; });
+      document.getElementById('rpdfs').onclick = function () { if (!vis.length) return done('Nenhum RNP na lista'); rnpPdf(vis.slice().reverse()); };
+      document.getElementById('rxls').onclick = function () { rnpXls(per); };
+    }).catch(function (e) { document.getElementById('rres').innerHTML = '<p class="empty">Erro: ' + esc(e.message) + '</p>'; });
+  }
+  function rnpDetalhe(x) {
+    if (!x) return;
+    var tb = function (head, rows) { return '<table class="tbl" style="width:100%;font-size:12px;margin-bottom:8px"><tr>' + head.map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr>' + (rows.length ? rows.map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>'; }).join('') : '<tr><td colspan="' + head.length + '" class="muted">—</td></tr>') + '</table>'; };
+    var b = sheetUI('<h3>' + esc(x.num) + ' · ' + br(x.date) + '</h3><p style="margin:0 0 4px"><b>' + esc((x.origem || []).join(' · ')) + '</b></p><p style="margin:0 0 8px">' + esc(x.desc) + '</p>' +
+      '<p class="small" style="margin:0 0 8px">Encarregado: ' + esc(x.enc) + ' · Supervisor: ' + esc(x.sup) + '<br>Área: ' + esc(x.area || '—') + '<br>TAG: ' + esc((x.tags || []).join(', ') || '—') + '<br>Desenho: ' + esc((x.desenhos || []).join(', ') || '—') + '<br>Projeto: ' + esc(x.projeto || '—') + '<br>Previsão: ' + esc(x.dias || '—') + ' dia(s) · ' + br(x.ini) + ' a ' + br(x.fim) + '</p>' +
+      '<b>1 - Recurso homem-hora</b>' + tb(['Função', 'Qtd', 'Início', 'Térm.', 'Horas', 'HE', 'Dias', 'HH', 'Obs'], (x.hh || []).map(function (h) { return [h.funcao, h.qtd, h.hi, h.hf, h.horas, h.he, h.dias, rnpF(rnpHHl(h)), h.obs]; })) +
+      '<b>2 - Recurso máquina</b>' + tb(['Equipamento', 'Qtd', 'Início', 'Térm.', 'Horas', 'Dias', 'Obs'], (x.maq || []).map(function (m) { return [m.eq, m.qtd, m.hi, m.hf, m.horas, m.dias, m.obs]; })) +
+      '<b>3 - Recursos materiais</b>' + tb(['Especificação', 'Und', 'Qtd', 'Obs'], (x.mat || []).map(function (m) { return [m.esp, m.und, m.qtd, m.obs]; })) +
+      '<button class="btn block ghost" id="rdok">Fechar</button>');
+    b.querySelector('#rdok').onclick = closeUI;
+  }
+  function rnpFotos(x) {
+    return (x.fotos || []).reduce(function (c, fid) { return c.then(function (arr) { return api('admin_photo', { fileId: fid }, 120000).then(function (ph) { arr.push(ph.data); return arr; }).catch(function () { return arr; }); }); }, Promise.resolve([]));
+  }
+  function rnpFotosVer(x) {
+    busy('Abrindo fotos…');
+    rnpFotos(x).then(function (fs) { document.getElementById('toast').classList.add('hidden'); sheetUI('<h3>' + esc(x.num) + ' – fotos</h3>' + fs.map(function (d) { return '<img src="' + d + '" style="width:100%;border-radius:10px;margin-bottom:8px">'; }).join('') + '<button class="btn block ghost" id="rfok">Fechar</button>').querySelector('#rfok').onclick = closeUI; }).catch(function (e) { done('Erro: ' + e.message); });
+  }
+  function rnpXls(per) {
+    if (!per.length) return done('Nenhum RNP no período');
+    busy('Montando planilha…');
+    loadScript('jszip.min.js').then(function () { return loadScript('xlsxw.js'); }).then(function () {
+      var a = [['Nº RNP', 'Data', 'Status', 'Origem', 'Lançado por', 'Encarregado', 'Supervisor', 'Disciplina', 'Área', 'Equipamento / TAG', 'Nº desenho', 'Projeto', 'Descrição', 'Dias estimados', 'Início', 'Término', 'Pessoas', 'HH total', 'Horas máquina', 'Itens material', 'Fotos', 'Decidido por', 'Decidido em', 'Motivo']];
+      var b = [['Nº RNP', 'Data', 'Status', 'Encarregado', 'Quadro', 'Item', 'Função / equipamento / material', 'Und', 'Qtd', 'Início', 'Término', 'Qte horas', 'Horas extras', 'Dias', 'HH / horas máq.', 'Observação']];
+      per.slice().sort(function (x, y) { return (x.date + x.num).localeCompare(y.date + y.num); }).forEach(function (x) {
+        var pes = 0; (x.hh || []).forEach(function (h) { pes += rnpN(h.qtd); });
+        a.push([x.num, br(x.date), x.st, (x.origem || []).join(' / '), x.por, x.enc, x.sup, x.disc, x.area || '', (x.tags || []).join(', '), (x.desenhos || []).join(', '), x.projeto || '', x.desc || '', x.dias || '', br(x.ini), br(x.fim), pes, x.hhTot || 0, x.hmTot || 0, (x.mat || []).length, (x.fotos || []).length, x.decPor || '', x.decEm || '', x.motivo || '']);
+        (x.hh || []).forEach(function (h, i) { b.push([x.num, br(x.date), x.st, x.enc, '1 - Homem-hora', i + 1, h.funcao, '', rnpN(h.qtd), h.hi || '', h.hf || '', rnpN(h.horas), rnpN(h.he), rnpN(h.dias) || 1, Math.round(rnpHHl(h) * 100) / 100, h.obs || '']); });
+        (x.maq || []).forEach(function (m, i) { b.push([x.num, br(x.date), x.st, x.enc, '2 - Máquina', i + 1, m.eq, '', rnpN(m.qtd), m.hi || '', m.hf || '', rnpN(m.horas), '', rnpN(m.dias) || 1, Math.round(rnpN(m.qtd) * rnpN(m.horas) * (rnpN(m.dias) || 1) * 100) / 100, m.obs || '']); });
+        (x.mat || []).forEach(function (m, i) { b.push([x.num, br(x.date), x.st, x.enc, '3 - Materiais', i + 1, m.esp, m.und || '', rnpN(m.qtd), '', '', '', '', '', '', m.obs || '']); });
+      });
+      return window.makeXlsx([{ name: 'RNP', rows: a }, { name: 'Itens', rows: b }]).then(function (blob) { download(blob, A.rDe + ' a ' + A.rAte + ' - RNP.xlsx'); done('Planilha pronta ✓ (' + per.length + ' RNPs)'); });
+    }).catch(function (e) { done('Erro: ' + e.message); });
+  }
+  // PDF no modelo FO-07-001 (uma folha por RNP + folha de fotos)
+  function rnpPdf(list) {
+    busy('Gerando PDF…');
+    prepPdf().then(function (logo) {
+      return window.newPdfDoc().then(function (doc) {
+        var i = 0;
+        return list.reduce(function (c, x) {
+          return c.then(function () { busy('Gerando PDF ' + (++i) + ' de ' + list.length + '…'); return rnpFotos(x).then(function (fs) { buildRnpPdf(doc, x, logo, fs); }); });
+        }, Promise.resolve()).then(function () { return doc.save(list.length === 1 ? list[0].date + ' - ' + list[0].num + '.pdf' : 'RNPs ' + A.rDe + ' a ' + A.rAte + '.pdf'); });
+      });
+    }).then(function () { done('PDF pronto ✓'); }).catch(function (e) { done('Erro: ' + e.message); });
+  }
+  function buildRnpPdf(doc, x, logo, fotos) {
+    if (doc.__used) doc.addPage(); doc.__used = true;
+    var p0 = doc.getNumberOfPages();
+    var M = 10, W = 190, y = M, NAVY = [11, 42, 91], GR = [217, 217, 217];
+    var T = function (t, xx, yy, o) { o = o || {}; doc.setFont('helvetica', o.b ? 'bold' : 'normal'); doc.setFontSize(o.s || 7); doc.setTextColor.apply(doc, o.c || [0]); doc.text(Array.isArray(t) ? t : String(t == null ? '' : t), xx, yy, o.al ? { align: o.al } : undefined); };
+    var R = function (xx, yy, w, h, fill) { doc.setDrawColor(0); doc.setLineWidth(0.25); if (fill) { doc.setFillColor.apply(doc, fill); doc.rect(xx, yy, w, h, 'FD'); } else doc.rect(xx, yy, w, h); };
+    var fit = function (t, w, s) { doc.setFontSize(s || 7); var l = doc.splitTextToSize(String(t || ''), w); return l; };
+    var cel = function (xx, yy, w, h, t, o) { o = o || {}; R(xx, yy, w, h, o.fill); var l = fit(t, w - 2, o.s || 7); if (o.one) l = l.slice(0, 1); var n = Math.min(l.length, Math.max(1, Math.floor((h - 0.6) / ((o.s || 7) * 0.41)))); T(l.slice(0, n), o.al === 'center' ? xx + w / 2 : xx + 1, yy + h / 2 + (o.s || 7) * 0.13 - (n - 1) * (o.s || 7) * 0.21, { s: o.s, b: o.b, al: o.al, c: o.c }); };
+    var bar = function (t) { R(M, y, W, 4.2, GR); T(t, M + W / 2, y + 3, { b: 1, s: 7, al: 'center' }); y += 4.2; };
+    // cabeçalho
+    R(M, y, 38, 18); if (logo) { try { doc.addImage(logo, 'JPEG', M + 2, y + 4.5, 34, 9.2); } catch (e) { } }
+    R(M + 38, y, 102, 18); T('RECURSOS NÃO PROGRAMADOS', M + 89, y + 7.5, { b: 1, s: 10, al: 'center' }); T('PABH 059/25 - PROJETO AURA - BRITAGEM - ALMAS/TO', M + 89, y + 12.5, { b: 1, s: 8, al: 'center' });
+    cel(M + 140, y, 25, 9, 'DATA: ' + br(x.date), { s: 7 }); cel(M + 140, y + 9, 25, 9, 'Nº RNP: ' + x.num, { s: 7, b: 1 });
+    cel(M + 165, y, 25, 4.5, 'PMO', { s: 6.5, b: 1, al: 'center' }); cel(M + 165, y + 4.5, 25, 4.5, 'FO-07-001', { s: 6.5, b: 1, al: 'center' }); cel(M + 165, y + 9, 25, 4.5, 'REV.: 0', { s: 6.5, b: 1, al: 'center' }); cel(M + 165, y + 13.5, 25, 4.5, 'PÁG.: 1 DE 1', { s: 6.5, b: 1, al: 'center' });
+    y += 20;
+    R(M, y, W, 4.2, GR); T('ORIGEM DA ATIVIDADE: ', M + 1, y + 3, { b: 1 }); T((x.origem || []).join(' / ').toUpperCase(), M + 33, y + 3, { b: 1, c: NAVY }); y += 4.2;
+    var w3 = [64, 63, 63];
+    var lin3 = function (a, b, c, h) { var xx = M; [a, b, c].forEach(function (t, i) { R(xx, y, w3[i], h); T(t[0], xx + 1, y + 2.8, { s: 6, b: 1 }); T(fit(t[1], w3[i] - 2, 7).slice(0, Math.floor((h - 3.5) / 3) || 1), xx + 1, y + 6, { s: 7 }); xx += w3[i]; }); y += h; };
+    lin3(['ENCARREGADO:', x.enc], ['SUPERVISOR:', x.sup], ['ÁREA DE OCORRÊNCIA:', x.area], 9);
+    lin3(['EQUIPAMENTO / TAG:', (x.tags || []).join(', ')], ['Nº DESENHO RELACIONADO:', (x.desenhos || []).join(', ')], ['PROJETO: CLIENTE/TÍTULO', x.projeto], 12);
+    var dl = fit(x.desc, W - 2, 7.5), dh = Math.max(16, 5 + dl.length * 3.3); R(M, y, W, dh); T('DESCRIÇÃO:', M + 1, y + 2.8, { s: 6, b: 1 }); T(dl, M + 1, y + 6.2, { s: 7.5 }); y += dh;
+    bar('PREVISÃO DE EXECUÇÃO:');
+    lin3(['QUANTIDADE DE DIAS ESTIMADOS:', x.dias], ['DATA INÍCIO:', br(x.ini)], ['DATA TÉRMINO:', br(x.fim)], 8);
+    var tabela = function (titulo, cols, rows, minRows) {
+      bar(titulo);
+      var xx = M; cols.forEach(function (c) { cel(xx, y, c[1], 6, c[0], { s: 6, b: 1, al: 'center' }); xx += c[1]; }); y += 6;
+      var n = Math.max(minRows, rows.length);
+      for (var i = 0; i < n; i++) { xx = M; var r = rows[i] || []; cols.forEach(function (c, j) { cel(xx, y, c[1], 4.6, j === 0 ? i + 1 : (r[j] == null ? '' : r[j]), { s: 6.5, al: c[2] ? 'center' : null, one: 1 }); xx += c[1]; }); y += 4.6; }
+    };
+    var hh = x.hh || [], tot = 0; hh.forEach(function (h) { tot += rnpHHl(h); });
+    tabela('1 - RECURSO HOMEM HORA', [['ITEM', 10, 1], ['FUNÇÃO', 44], ['QTD', 11, 1], ['HORÁRIO INÍCIO', 15, 1], ['HORÁRIO TÉRMINO', 15, 1], ['QTE HORAS', 13, 1], ['HORAS EXTRAS', 13, 1], ['DIAS TRAB.', 13, 1], ['HH', 13, 1], ['OBSERVAÇÃO', 43]],
+      hh.map(function (h) { return ['', h.funcao, h.qtd, h.hi, h.hf, h.horas, h.he, h.dias, rnpF(rnpHHl(h)), h.obs]; }), Math.min(15, Math.max(8, hh.length)));
+    T('TOTAL: ' + rnpF(tot) + ' HH', M + W - 1, y + 3, { b: 1, s: 7, al: 'right' }); y += 4;
+    tabela('2 - RECURSO MÁQUINA', [['ITEM', 10, 1], ['EQUIPAMENTOS', 60], ['QTD', 11, 1], ['HORÁRIO INÍCIO', 15, 1], ['HORÁRIO TÉRMINO', 15, 1], ['QTE HORAS', 13, 1], ['DIAS TRAB.', 13, 1], ['OBSERVAÇÃO', 53]],
+      (x.maq || []).map(function (m) { return ['', m.eq, m.qtd, m.hi, m.hf, m.horas, m.dias, m.obs]; }), Math.max(5, (x.maq || []).length));
+    y += 1;
+    tabela('3 - RECURSOS MATERIAIS', [['ITEM', 10, 1], ['ESPECIFICAÇÃO DE MATERIAIS', 85], ['UND', 20, 1], ['QTD', 20, 1], ['OBSERVAÇÃO', 55]],
+      (x.mat || []).map(function (m) { return ['', m.esp, m.und, m.qtd, m.obs]; }), Math.max(5, (x.mat || []).length));
+    y += 3;
+    var st = x.st === 'APROVADA' ? 'APROVADO por ' + x.decPor + ' em ' + x.decEm : x.st === 'REPROVADA' ? 'DEVOLVIDO por ' + x.decPor + ' em ' + x.decEm + (x.motivo ? ' – ' + x.motivo : '') : 'AGUARDANDO APROVAÇÃO';
+    T('Lançado por ' + x.por + (x.papel === 'SUP' ? ' (supervisor)' : ' (encarregado)') + ' em ' + (x.enviado || '') + '  ·  Situação: ' + st, M, y + 2, { s: 6.5, c: [80] });
+    // registro fotográfico: igual ao do RDA (2 × 3 fotos por folha, com legenda)
+    var PM = 8, CW = 194, gw = (CW - 6) / 2, gh = 82;
+    fotos.forEach(function (f, i) {
+      if (i % 6 === 0) {
+        doc.addPage();
+        R(PM, PM, CW, 8, GR); T('REGISTRO FOTOGRÁFICO  ·  ' + x.num + '  ·  ' + br(x.date) + '  ·  ' + x.enc, PM + CW / 2, PM + 5.3, { b: 1, s: 8.5, al: 'center' });
+      }
+      var k = i % 6, cx = PM + (k % 2) * (gw + 6), cy = PM + 11 + Math.floor(k / 2) * (gh + 4);
+      R(cx, cy, gw, gh);
+      try { var pr = doc.getImageProperties(f), iw = gw - 4, ih = gh - 13, sc = Math.min(iw / pr.width, ih / pr.height), w = pr.width * sc, h = pr.height * sc; doc.addImage(f, 'JPEG', cx + (gw - w) / 2, cy + 2 + (ih - h) / 2, w, h); } catch (e) { T('(foto indisponível)', cx + gw / 2, cy + gh / 2, { al: 'center' }); }
+      var cap = fit('Foto ' + (i + 1) + ' – ' + (x.origem || []).join(' / ') + (x.area ? '  ·  ' + x.area : '') + '  ·  ' + String(x.desc || '').slice(0, 90), gw - 2, 6.8).slice(0, 3);
+      T(cap, cx + gw / 2, cy + gh - 6 - (cap.length - 1) * 6.8 * 0.21 + 6.8 * 0.15, { s: 6.8, al: 'center' });
+    });
+    // rodapé nas páginas deste RNP (como no RDA)
+    var end = doc.getNumberOfPages();
+    for (var pg = p0; pg <= end; pg++) { doc.setPage(pg); T(x.num + '   ·   Enviado em ' + (x.enviado || '') + '   ·   Página ' + (pg - p0 + 1) + ' de ' + (end - p0 + 1), 105, 293, { s: 6.5, c: [90], al: 'center' }); }
+    doc.setPage(end);
   }
 
   /* ---------- 📋 Punch list: importar, verificar as baixas e exportar o avanço diário ---------- */

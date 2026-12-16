@@ -182,8 +182,8 @@
       q.forEach(function (it) {
         chain = chain.then(function () {
           var op = it.value;
-          S.syncStep = op.type === 'team' ? 'mudança de equipe' : op.type === 'he' ? 'hora extra' : op.type === 'punch' ? 'punch list' : op.type === 'cabo' ? 'lançamento de cabo' : op.type === 'form' ? 'formulário' : ''; setPill();
-          var job = op.type === 'team' ? api('teamChange', { enc: op.enc, changes: op.changes }) : op.type === 'he' ? sendHe(op.heId) : op.type === 'punch' ? sendPunch(op) : op.type === 'cabo' ? sendCabo(op) : op.type === 'form' ? sendForm(op) : sendRda(op.draftId);
+          S.syncStep = op.type === 'team' ? 'mudança de equipe' : op.type === 'he' ? 'hora extra' : op.type === 'punch' ? 'punch list' : op.type === 'cabo' ? 'lançamento de cabo' : op.type === 'form' ? 'formulário' : op.type === 'rnp' ? 'RNP' : ''; setPill();
+          var job = op.type === 'team' ? api('teamChange', { enc: op.enc, changes: op.changes }) : op.type === 'he' ? sendHe(op.heId) : op.type === 'punch' ? sendPunch(op) : op.type === 'cabo' ? sendCabo(op) : op.type === 'form' ? sendForm(op) : op.type === 'rnp' ? sendRnp(op) : sendRda(op.draftId);
           return job.then(function () { S.qtdEnviada = (S.qtdEnviada || 0) + 1; return DB.del('queue', it.key); })
             .catch(function (e) { if (!erro1) erro1 = e; if (!navigator.onLine) throw e; }); // segue para o próximo item
         });
@@ -403,6 +403,8 @@
     if (S.view === 'arm' && S.draft && S.me.armacao) return renderArm();
     if (S.view === 'solda' && S.draft && S.me.solda) return renderSolda();
     if (S.view === 'punch' && S.me) return renderPunch();
+    if (S.view === 'rnp' && S.me) return renderRnp();
+    if (S.view === 'rnpf' && S.me) return renderRnpForm();
     return renderRda();
   }
   window.addEventListener('hashchange', render);
@@ -615,6 +617,7 @@
     html += '<button id="gohe" class="hebig"><span class="ic">⏱</span><span class="tx"><b>HORA EXTRA</b><small id="hestatus">Pedir extensão de horário ou escala</small></span><span class="go">›</span></button>';
     if (S.me.armacao) html += '<button id="goarm" class="hebig armbig"><span class="ic">🔩</span><span class="tx"><b>MONTAGEM DE ARMAÇÃO</b><small>' + armResumo(d) + '</small></span><span class="go">›</span></button>';
     if (punchItens().length) html += '<button id="gopunch" class="hebig" style="background:linear-gradient(135deg,#4a148c,#8e24aa);box-shadow:0 4px 14px #4a148c55"><span class="ic">📋</span><span class="tx"><b>PUNCH LIST</b><small>' + punchResumo() + '</small></span><span class="go">›</span></button>';
+    html += '<button id="gornp" class="hebig" style="background:linear-gradient(135deg,#b71c1c,#e53935);box-shadow:0 4px 14px #b71c1c55"><span class="ic">🧾</span><span class="tx"><b>RNP – RECURSOS NÃO PROGRAMADOS</b><small>' + rnpResumo() + '</small></span><span class="go">›</span></button>';
     if (S.me.solda) html += '<button id="gosolda" class="hebig" style="background:linear-gradient(135deg,#bf360c,#ff7043);box-shadow:0 4px 14px #bf360c55"><span class="ic">🔥</span><span class="tx"><b>SOLDA DE JUNTAS E SUPORTES</b><small>' + junResumo(d) + '</small></span><span class="go">›</span></button>';
     html += '<div id="pendbox"></div>';
     var fh = folgaHoje(S.me.nome, d.date);
@@ -965,6 +968,7 @@
     document.getElementById('hist').onclick = showHist;
     document.getElementById('gohe').onclick = function () { save(true); S.view = 'he'; render(); window.scrollTo(0, 0); };
     var gp = document.getElementById('gopunch'); if (gp) gp.onclick = function () { save(true); S.view = 'punch'; render(); window.scrollTo(0, 0); };
+    var gr = document.getElementById('gornp'); if (gr) gr.onclick = function () { save(true); S.view = 'rnp'; render(); window.scrollTo(0, 0); };
     var ga = document.getElementById('goarm'); if (ga) ga.onclick = function () { save(true); S.view = 'arm'; render(); window.scrollTo(0, 0); };
     var gs = document.getElementById('gosolda'); if (gs) gs.onclick = function () { save(true); S.view = 'solda'; render(); window.scrollTo(0, 0); loadCat().catch(function () { }); loadSup().catch(function () { }); };
     heResumo(); drawPendentes();
@@ -2055,6 +2059,221 @@
     }).then(function () { toast('PDF pronto ✓', 2500); }).catch(function (e) { toast('Erro no PDF: ' + e.message, 5000); });
   }
 
+  /* ---------------- 🧾 RNP – Recursos não programados (FO-07-001): funciona sem internet; a administração aprova ---------------- */
+  var RNP_ORIG = ['Retrabalho', 'Não conformidade', 'Falta de projeto', 'Erro de projeto', 'Revisão de projeto', 'Solicitação do cliente', 'Interferência', 'Falta de liberação de área'];
+  function rnpSrv() { return (S.boot && S.boot.rnp) || []; }
+  function rnpLocKey() { return 'rnpLoc:' + S.me.nome; }
+  function rnpLoc() { return DB.get('kv', rnpLocKey()).then(function (m) { return m || {}; }); }
+  function rnpDraftKey() { return 'rnpDraft:' + S.me.nome; }
+  function rnpN(x) { var n = Number(String(x == null ? '' : x).replace(',', '.')); return isNaN(n) ? 0 : n; }
+  function rnpFmt(n) { return String(Math.round(n * 100) / 100).replace('.', ','); }
+  function rnpHH(h) { return rnpN(h.qtd) * (rnpN(h.horas) + rnpN(h.he)) * (rnpN(h.dias) || 1); }
+  function rnpResumo() {
+    var l = rnpSrv(), ag = l.filter(function (x) { return x.st === 'AGUARDANDO'; }).length, rp = l.filter(function (x) { return x.st === 'REPROVADA'; }).length;
+    return rp ? rp + ' para corrigir' + (ag ? ' · ' + ag + ' aguardando' : '') : ag ? ag + ' aguardando aprovação' : 'Retrabalho, não conformidade, falta de projeto…';
+  }
+  function rnpSit(st) {
+    return st === 'APROVADA' ? { t: '✓ aprovado', c: '#1e8e3e' } : st === 'REPROVADA' ? { t: '✗ não aprovado – toque para corrigir', c: '#d93025' } : st === 'AGUARDANDO' ? { t: '🕓 aguardando aprovação', c: '#a16207' } : { t: '⏳ no celular – envia quando tiver internet', c: '#6b7280' };
+  }
+  function rnpNovo() {
+    var sup = !!S.me.sup;
+    return { id: 'RNP' + uid(), date: today(), papel: sup ? 'SUP' : 'ENC', por: S.me.nome, enc: sup ? '' : S.me.nome, sup: sup ? S.me.nome : (S.me.supervisor || ''), disc: sup ? '' : (S.me.disciplina || ''), origem: [], area: '', areaCod: '', tags: [], projetos: [], projeto: '', desc: '', dias: '', ini: today(), fim: '', hh: [{}], maq: [], mat: [], fotos: [], uid: 'rnp' };
+  }
+  function renderRnp() {
+    rnpLoc().then(function (loc) {
+      var srv = rnpSrv(), ids = {}, l = [];
+      srv.forEach(function (x) { ids[x.id] = 1; l.push(x); });
+      Object.keys(loc).forEach(function (k) { var x = loc[k]; if (!ids[k] || (x.ts > (x.okTs || 0))) { if (ids[k]) l = l.filter(function (y) { return y.id !== k; }); l.push({ id: k, num: '', date: x.d.date, origem: x.d.origem, desc: x.d.desc, area: x.d.area, st: '', local: 1 }); } });
+      l.sort(function (a, b) { return (b.date || '').localeCompare(a.date || '') || (b.num || '').localeCompare(a.num || ''); });
+      var h = '<div class="rdahead"><div class="num">🧾 RNP</div><div class="who">' + esc(S.me.nome) + '</div><div class="meta">Recursos não programados (FO-07-001) · ' + rnpResumo() + '</div></div>' +
+        '<button class="btn big orange block" id="rnpnovo" style="margin-bottom:10px">＋ Novo RNP</button><div id="rnpdr"></div>';
+      if (!l.length) h += '<div class="card"><p class="empty" style="margin:0">Nenhum RNP lançado ainda.</p></div>';
+      l.forEach(function (x) {
+        var s = rnpSit(x.local ? '' : x.st);
+        h += '<button class="card" data-rn="' + esc(x.id) + '" style="display:block;width:100%;text-align:left;padding:12px;border:1px solid #e3e7ef;cursor:pointer">' +
+          '<div style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(x.num || 'RNP (sem nº ainda)') + ' · ' + br(x.date) + '</b><small style="color:' + s.c + ';font-weight:700;text-align:right">' + esc(s.t) + '</small></div>' +
+          '<div class="small" style="margin-top:2px;color:#0b2a5b;font-weight:700">' + esc((x.origem || []).join(' · ')) + '</div>' +
+          '<div style="margin:4px 0;font-size:15px">' + esc(x.desc) + '</div>' + (x.area ? '<div class="small muted">' + esc(x.area) + '</div>' : '') +
+          (x.st === 'REPROVADA' && x.motivo ? '<div class="alert" style="margin-top:6px">Motivo: ' + esc(x.motivo) + '</div>' : '') + '</button>';
+      });
+      h += '<div class="bottombar"><button class="btn ghost" id="rnvolta">‹ ' + (S.me.sup ? 'Voltar' : 'Voltar ao RDA') + '</button></div>';
+      $app.innerHTML = h;
+      DB.get('kv', rnpDraftKey()).then(function (dr) {
+        if (dr && document.getElementById('rnpdr')) {
+          document.getElementById('rnpdr').innerHTML = '<div class="alert" style="margin-bottom:10px">Você tem um RNP começado (' + br(dr.date) + (dr.desc ? ': ' + esc(dr.desc.slice(0, 50)) : '') + ').<div class="row" style="margin-top:6px"><button class="btn sm" id="rnpcont">Continuar</button><button class="btn sm ghost" id="rnpdesc">Descartar</button></div></div>';
+          document.getElementById('rnpcont').onclick = function () { S.rnpD = dr; S.view = 'rnpf'; render(); window.scrollTo(0, 0); };
+          document.getElementById('rnpdesc').onclick = function () { if (confirm('Descartar o RNP começado?')) DB.del('kv', rnpDraftKey()).then(renderRnp); };
+        }
+      });
+      document.getElementById('rnvolta').onclick = function () { S.view = null; render(); window.scrollTo(0, 0); };
+      document.getElementById('rnpnovo').onclick = function () {
+        DB.get('kv', rnpDraftKey()).then(function (dr) {
+          if (dr && !confirm('Já tem um RNP começado. Começar outro e descartar aquele?')) return;
+          S.rnpD = rnpNovo(); DB.put('kv', rnpDraftKey(), S.rnpD).then(function () { S.view = 'rnpf'; render(); window.scrollTo(0, 0); });
+        });
+      };
+      [].forEach.call(document.querySelectorAll('[data-rn]'), function (b) {
+        b.onclick = function () {
+          var x = l.filter(function (y) { return y.id === b.dataset.rn; })[0]; if (!x) return;
+          if (x.st === 'REPROVADA' && !x.local) {
+            var srvx = srv.filter(function (y) { return y.id === x.id; })[0], r = JSON.parse(JSON.stringify((srvx && srvx.r) || {}));
+            if (!r.id) return toast('Atualize o app com internet para abrir este RNP', 3000);
+            r.fotos = (r.fotos || []).map(function (f) { return typeof f === 'string' ? { fileId: f } : f; });
+            r.hh = r.hh && r.hh.length ? r.hh : [{}]; r.maq = r.maq || []; r.mat = r.mat || []; r.tags = r.tags || []; r.projetos = r.desenhos || r.projetos || []; r.uid = 'rnp';
+            if (!confirm('Abrir o ' + x.num + ' para corrigir e enviar de novo?')) return;
+            S.rnpD = r; DB.put('kv', rnpDraftKey(), r).then(function () { S.view = 'rnpf'; render(); window.scrollTo(0, 0); });
+            return;
+          }
+          var d = x.local ? loc[x.id].d : (rnpSrv().filter(function (y) { return y.id === x.id; })[0] || x);
+          sheet('<h3>' + esc(x.num || 'RNP') + ' · ' + br(x.date) + '</h3><p class="small" style="margin:0 0 6px;color:' + rnpSit(x.local ? '' : x.st).c + '"><b>' + esc(rnpSit(x.local ? '' : x.st).t) + '</b></p>' +
+            '<p style="margin:0 0 6px"><b>' + esc((x.origem || []).join(' · ')) + '</b></p><p style="margin:0 0 6px">' + esc(d.desc || x.desc) + '</p>' + (x.area ? '<p class="small muted" style="margin:0">' + esc(x.area) + '</p>' : '') +
+            '<button class="btn block ghost" id="rnok" style="margin-top:12px">Fechar</button>').querySelector('#rnok').onclick = closeSheet;
+        };
+      });
+    });
+  }
+  function rnpSave() { if (S.rnpD) return DB.put('kv', rnpDraftKey(), S.rnpD); return Promise.resolve(); }
+  function renderRnpForm() {
+    var d = S.rnpD; if (!d) { S.view = 'rnp'; return render(); }
+    var funcoes = {}; ((S.boot && S.boot.efetivo) || []).forEach(function (p) { if (p.funcao) funcoes[p.funcao] = 1; });
+    var eqs = {}; ((S.boot && S.boot.equipamentos) || []).forEach(function (e) { if (e.d) eqs[e.d] = 1; });
+    var encs = S.me.sup ? ((S.supD && S.supD.encarregados) || []).map(function (e) { return e.nome; }) : [];
+    var inp = function (k, v, o) { o = o || {}; return '<input data-rk="' + k + '" value="' + esc(v == null ? '' : v) + '"' + (o.t ? ' type="' + o.t + '"' : '') + (o.n ? ' inputmode="decimal"' : '') + (o.l ? ' list="' + o.l + '"' : '') + (o.p ? ' placeholder="' + esc(o.p) + '"' : '') + ' style="width:100%;min-width:0;box-sizing:border-box">'; };
+    var lab = function (t) { return '<label class="f" style="margin-top:6px">' + t + '</label>'; };
+    var g2 = function (a, b) { return '<div class="grid2"><div>' + a + '</div><div>' + b + '</div></div>'; };
+    var g3 = function (a, b, c) { return '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px"><div>' + a + '</div><div>' + b + '</div><div>' + c + '</div></div>'; };
+    var h = '<div class="rdahead"><div class="num">🧾 ' + esc(d.num || 'NOVO RNP') + '</div><div class="who">Recursos não programados</div><div class="meta">FO-07-001 · ' + esc(S.me.nome) + ' · fica salvo no celular enquanto você preenche</div></div>';
+    if (d.motivo) h += '<div class="alert" style="margin-bottom:10px">Voltou da administração: ' + esc(d.motivo) + '</div>';
+    // cabeçalho
+    h += '<div class="card"><div class="card-h"><h2>Origem da atividade</h2></div><div class="chips" id="rnorig">' + RNP_ORIG.map(function (o) { return '<button data-ro="' + esc(o) + '" class="' + (d.origem.indexOf(o) >= 0 ? 'sel' : '') + '">' + esc(o) + '</button>'; }).join('') + '</div>' +
+      g2(lab('Data') + inp('date', d.date, { t: 'date' }), lab('Encarregado') + (S.me.sup ? '<select data-rk="enc" style="width:100%"><option value="">— escolher —</option>' + encs.map(function (n) { return '<option' + (d.enc === n ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>' : '<input value="' + esc(d.enc) + '" disabled style="width:100%;min-width:0;box-sizing:border-box">')) +
+      lab('Supervisor') + inp('sup', d.sup, { p: 'Nome do supervisor' }) +
+      lab('Área de ocorrência') + '<button class="pick" id="rnarea">' + (d.area ? esc(d.area) : '<span class="muted">Toque para escolher a área</span>') + '</button>' +
+      lab('Equipamento / TAG') + '<div class="rbox">' + d.tags.map(function (v, i) { return '<span class="rchip">' + esc(v) + '<button data-rmt="tags" data-i="' + i + '">✕</button></span>'; }).join('') + '<button class="pick sm" id="rntag">＋ TAG</button></div>' +
+      lab('Nº desenho relacionado') + '<div class="rbox">' + d.projetos.map(function (v, i) { return '<span class="rchip">' + esc(v) + '<button data-rmt="projetos" data-i="' + i + '">✕</button></span>'; }).join('') + '<button class="pick sm" id="rnproj">＋ Desenho</button></div>' +
+      lab('Projeto: cliente / título') + inp('projeto', d.projeto, { p: 'Ex.: título do desenho' }) +
+      lab('Descrição *') + '<textarea data-rk="desc" placeholder="O que aconteceu e o que precisa ser feito" style="min-height:90px">' + esc(d.desc) + '</textarea></div>';
+    h += '<div class="card"><div class="card-h"><h2>Previsão de execução</h2></div>' + g3(lab('Dias estimados') + inp('dias', d.dias, { n: 1, t: 'number' }), lab('Data início') + inp('ini', d.ini, { t: 'date' }), lab('Data término') + inp('fim', d.fim, { t: 'date' })) + '</div>';
+    // 1 - homem hora
+    var tHH = 0, tP = 0; d.hh.forEach(function (x) { tHH += rnpHH(x); tP += rnpN(x.qtd); });
+    h += '<div class="card"><div class="card-h"><h2><span class="n">1</span>Recurso homem-hora</h2></div><datalist id="rnfun">' + Object.keys(funcoes).sort().map(function (f) { return '<option value="' + esc(f) + '">'; }).join('') + '</datalist>';
+    d.hh.forEach(function (x, i) {
+      var k = 'hh.' + i + '.';
+      h += '<div style="border:1px solid #e3e7ef;border-radius:10px;padding:8px;margin-bottom:8px"><div style="display:flex;justify-content:space-between"><b>Item ' + (i + 1) + '</b><button class="btn sm ghost" data-rdel="hh" data-i="' + i + '">✕</button></div>' +
+        lab('Função') + inp(k + 'funcao', x.funcao, { l: 'rnfun', p: 'Ex.: MONTADOR' }) +
+        g3(lab('Qtd') + inp(k + 'qtd', x.qtd, { n: 1, t: 'number' }), lab('Início') + inp(k + 'hi', x.hi, { t: 'time' }), lab('Término') + inp(k + 'hf', x.hf, { t: 'time' })) +
+        g3(lab('Qte horas') + inp(k + 'horas', x.horas, { n: 1, t: 'number' }), lab('Horas extras') + inp(k + 'he', x.he, { n: 1, t: 'number' }), lab('Dias trab.') + inp(k + 'dias', x.dias, { n: 1, t: 'number' })) +
+        lab('Observação') + inp(k + 'obs', x.obs) + '<div class="small muted" style="text-align:right;margin-top:4px" data-hhl="' + i + '">' + rnpFmt(rnpHH(x)) + ' HH</div></div>';
+    });
+    h += '<button class="btn sm" data-radd="hh">＋ Função</button><div class="small" style="margin-top:6px" id="rnhht"><b>' + tP + '</b> pessoa(s) · <b>' + rnpFmt(tHH) + '</b> HH</div></div>';
+    // 2 - máquina
+    h += '<div class="card"><div class="card-h"><h2><span class="n">2</span>Recurso máquina</h2></div><datalist id="rneq">' + Object.keys(eqs).sort().map(function (f) { return '<option value="' + esc(f) + '">'; }).join('') + '</datalist>';
+    if (!d.maq.length) h += '<p class="small muted" style="margin-top:0">Nenhum equipamento.</p>';
+    d.maq.forEach(function (x, i) {
+      var k = 'maq.' + i + '.';
+      h += '<div style="border:1px solid #e3e7ef;border-radius:10px;padding:8px;margin-bottom:8px"><div style="display:flex;justify-content:space-between"><b>Item ' + (i + 1) + '</b><button class="btn sm ghost" data-rdel="maq" data-i="' + i + '">✕</button></div>' +
+        lab('Equipamento') + inp(k + 'eq', x.eq, { l: 'rneq', p: 'Ex.: GUINDASTE 50 T' }) +
+        g3(lab('Qtd') + inp(k + 'qtd', x.qtd, { n: 1, t: 'number' }), lab('Início') + inp(k + 'hi', x.hi, { t: 'time' }), lab('Término') + inp(k + 'hf', x.hf, { t: 'time' })) +
+        g2(lab('Qte horas') + inp(k + 'horas', x.horas, { n: 1, t: 'number' }), lab('Dias trab.') + inp(k + 'dias', x.dias, { n: 1, t: 'number' })) +
+        lab('Observação') + inp(k + 'obs', x.obs) + '</div>';
+    });
+    h += '<button class="btn sm" data-radd="maq">＋ Equipamento</button></div>';
+    // 3 - materiais
+    h += '<div class="card"><div class="card-h"><h2><span class="n">3</span>Recursos materiais</h2></div>';
+    if (!d.mat.length) h += '<p class="small muted" style="margin-top:0">Nenhum material.</p>';
+    d.mat.forEach(function (x, i) {
+      var k = 'mat.' + i + '.';
+      h += '<div style="border:1px solid #e3e7ef;border-radius:10px;padding:8px;margin-bottom:8px"><div style="display:flex;justify-content:space-between"><b>Item ' + (i + 1) + '</b><button class="btn sm ghost" data-rdel="mat" data-i="' + i + '">✕</button></div>' +
+        lab('Especificação do material') + inp(k + 'esp', x.esp) + g2(lab('Und') + inp(k + 'und', x.und, { p: 'm, kg, pç…' }), lab('Qtd') + inp(k + 'qtd', x.qtd, { n: 1, t: 'number' })) + lab('Observação') + inp(k + 'obs', x.obs) + '</div>';
+    });
+    h += '<button class="btn sm" data-radd="mat">＋ Material</button></div>';
+    // fotos
+    h += '<div class="card"><div class="card-h"><h2>Fotos (opcional)</h2></div><div class="photos" id="rnfotos">' + d.fotos.map(function (f, i) { return '<div class="ph">' + (f.thumb ? '<img src="' + f.thumb + '">' : '<div style="display:flex;align-items:center;justify-content:center;height:100%;font-size:12px;text-align:center">📷 já enviada</div>') + '<button data-rfdel="' + i + '" style="position:absolute;top:2px;right:2px">✕</button></div>'; }).join('') +
+      '<label class="add"><i>📷</i>Foto<input type="file" accept="image/*" capture="environment" class="hidden" id="rncam"></label><label class="add"><i>🖼</i>Galeria<input type="file" accept="image/*" multiple class="hidden" id="rngal"></label></div></div>';
+    h += '<button class="btn big orange block" id="rnenv">Enviar para aprovação</button><div class="bottombar"><button class="btn ghost" id="rnvolta2">‹ Voltar (fica salvo)</button><button class="btn ghost" id="rndesc2">🗑 Descartar</button></div>';
+    $app.innerHTML = h;
+    var q = function (s) { return $app.querySelector(s); };
+    var setK = function (k, v) { var p = k.split('.'); if (p.length === 1) d[p[0]] = v; else d[p[0]][+p[1]][p[2]] = v; };
+    var hrs = function (a, b) { if (!a || !b) return ''; var x = a.split(':'), y = b.split(':'), m = (+y[0] * 60 + +y[1]) - (+x[0] * 60 + +x[1]); if (m < 0) m += 1440; return String(Math.round(m / 60 * 100) / 100); };
+    [].forEach.call($app.querySelectorAll('[data-rk]'), function (el) {
+      el.oninput = el.onchange = function () {
+        var k = el.dataset.rk; setK(k, el.value);
+        var p = k.split('.');
+        if (p.length === 3 && (p[2] === 'hi' || p[2] === 'hf')) { var it = d[p[0]][+p[1]], hv = hrs(it.hi, it.hf); if (hv) { it.horas = hv; var hi = q('[data-rk="' + p[0] + '.' + p[1] + '.horas"]'); if (hi) hi.value = hv; } }
+        if (p[0] === 'hh') { var t = 0, tp = 0; d.hh.forEach(function (x, i) { t += rnpHH(x); tp += rnpN(x.qtd); var e = q('[data-hhl="' + i + '"]'); if (e) e.textContent = rnpFmt(rnpHH(x)) + ' HH'; }); q('#rnhht').innerHTML = '<b>' + tp + '</b> pessoa(s) · <b>' + rnpFmt(t) + '</b> HH'; }
+        if (k === 'enc' && S.me.sup) { var e = ((S.supD && S.supD.encarregados) || []).filter(function (x) { return x.nome === el.value; })[0]; d.disc = e ? e.disciplina || '' : ''; }
+        rnpSave();
+      };
+    });
+    [].forEach.call($app.querySelectorAll('[data-ro]'), function (b) { b.onclick = function () { var o = b.dataset.ro, i = d.origem.indexOf(o); if (i >= 0) d.origem.splice(i, 1); else d.origem.push(o); b.classList.toggle('sel'); rnpSave(); }; });
+    var volta = function () { closeSheet(); rnpSave().then(function () { renderRnpForm(); }); };
+    q('#rnarea').onclick = function () { pickRef('area', d, volta); };
+    q('#rntag').onclick = function () { pickRef('tags', d, volta); };
+    q('#rnproj').onclick = function () {
+      pickRef('projetos', d, function () {
+        if (!d.projeto && d.projetos.length) { var pr = ((S.refs && S.refs.proj) || []).filter(function (r) { return r[0] === d.projetos[0]; })[0]; if (pr && pr[1]) d.projeto = pr[1]; }
+        volta();
+      });
+    };
+    [].forEach.call($app.querySelectorAll('[data-rmt]'), function (b) { b.onclick = function () { d[b.dataset.rmt].splice(+b.dataset.i, 1); volta(); }; });
+    [].forEach.call($app.querySelectorAll('[data-radd]'), function (b) { b.onclick = function () { d[b.dataset.radd].push({}); volta(); }; });
+    [].forEach.call($app.querySelectorAll('[data-rdel]'), function (b) { b.onclick = function () { d[b.dataset.rdel].splice(+b.dataset.i, 1); volta(); }; });
+    [].forEach.call($app.querySelectorAll('[data-rfdel]'), function (b) { b.onclick = function () { var f = d.fotos.splice(+b.dataset.rfdel, 1)[0]; (f && f.id ? DB.del('photos', f.id) : Promise.resolve()).then(volta); }; });
+    var pega = function (el, cam) {
+      el.onchange = function () {
+        var fs = [].slice.call(el.files || []); if (!fs.length) return;
+        fs.reduce(function (c, f) {
+          return c.then(function () {
+            var taken = cam ? new Date() : new Date(f.lastModified || Date.now());
+            return stampPhoto(f, taken, { date: d.date, enc: d.enc || S.me.nome }).then(function (res) {
+              var id = 'ph_' + uid();
+              return DB.put('photos', id, { data: res.data, thumb: res.thumb, takenAt: fmtDT(taken), rda: 'rnp' }).then(function () { d.fotos.push({ id: id, thumb: res.thumb, takenAt: fmtDT(taken) }); });
+            });
+          });
+        }, Promise.resolve()).then(volta).catch(function (e) { alert('Não foi possível ler a foto: ' + e.message); });
+      };
+    };
+    pega(q('#rncam'), true); pega(q('#rngal'), false);
+    q('#rnvolta2').onclick = function () { rnpSave().then(function () { S.view = 'rnp'; render(); window.scrollTo(0, 0); }); };
+    q('#rndesc2').onclick = function () { if (!confirm('Descartar este RNP?')) return; DB.del('kv', rnpDraftKey()).then(function () { S.rnpD = null; S.view = 'rnp'; render(); }); };
+    q('#rnenv').onclick = function () {
+      if (!d.origem.length) return toast('Escolha a origem da atividade', 3000);
+      if (!d.enc) return toast('Escolha o encarregado', 3000);
+      if (!String(d.desc || '').trim()) return toast('Escreva a descrição', 3000);
+      if (!d.area) return toast('Escolha a área de ocorrência', 3000);
+      d.hh = d.hh.filter(function (x) { return x.funcao; }); d.maq = d.maq.filter(function (x) { return x.eq; }); d.mat = d.mat.filter(function (x) { return x.esp; });
+      var env = JSON.parse(JSON.stringify(d)); env.fotos = env.fotos.map(function (f) { return { id: f.id || '', fileId: f.fileId || '', takenAt: f.takenAt || '' }; });
+      rnpLoc().then(function (m) { m[d.id] = { d: env, ts: Date.now() }; return DB.put('kv', rnpLocKey(), m); })
+        .then(function () { return enqueue({ type: 'rnp', rid: d.id, por: S.me.nome }); })
+        .then(function () { return DB.del('kv', rnpDraftKey()); })
+        .then(function () { S.rnpD = null; S.view = 'rnp'; render(); window.scrollTo(0, 0); toast(navigator.onLine ? 'RNP enviado para aprovação ✓' : 'RNP salvo – envia quando tiver internet ✓', 3500); if (navigator.onLine) sync(); });
+    };
+  }
+  function sendRnp(op) {
+    var key = 'rnpLoc:' + op.por;
+    return DB.get('kv', key).then(function (m) {
+      m = m || {}; var x = m[op.rid]; if (!x) return;
+      var d = x.d;
+      return (d.fotos || []).reduce(function (c, f, i) {
+        return c.then(function () {
+          if (f.fileId || !f.id) return;
+          return DB.get('photos', f.id).then(function (ph) {
+            if (!ph) return;
+            if (ph.fileId) { f.fileId = ph.fileId; return; }
+            return fotoEnvio(ph.data).then(function (dados) {
+              return api('uploadPhoto', { id: f.id, rdaId: '', rdaNum: 'RNP', date: d.date, enc: d.enc, disc: d.disc || '', ativ: 'RNP ' + (d.origem || []).join(' / '), fileName: d.date + ' - RNP - ' + norm(d.enc) + ' - ' + (i + 1) + '.jpg', takenAt: ph.takenAt, data: dados }, 120000);
+            }).then(function (r) { ph.fileId = r.fileId; f.fileId = r.fileId; return DB.put('photos', f.id, ph); });
+          });
+        });
+      }, Promise.resolve()).then(function () {
+        var r = JSON.parse(JSON.stringify(d)); r.fotos = (d.fotos || []).map(function (f) { return f.fileId; }).filter(String); r.desenhos = r.projetos || []; delete r.projetos; delete r.uid; delete r.areaCod; delete r.motivo;
+        return api('rnpEnviar', { r: r }, 60000);
+      }).then(function (res) {
+        return DB.get('kv', key).then(function (m2) { m2 = m2 || {}; if (m2[op.rid]) { m2[op.rid].okTs = Date.now(); m2[op.rid].num = res && res.num; } return DB.put('kv', key, m2); });
+      });
+    });
+  }
+
   /* ---------------- 📋 punch list (baixa pelo encarregado, a administração confirma) ---------------- */
   function punchItens() { return (S.boot && S.boot.punch) || []; }
   function punchLoc() { return DB.get('kv', 'punchLoc:' + S.me.nome).then(function (m) { return m || {}; }); }
@@ -2221,7 +2440,7 @@
     var q = norm(S.supQ || ''), encs = D.encarregados.filter(function (e) { return !q || norm(e.nome + ' ' + e.curto + ' ' + e.disciplina).indexOf(q) >= 0; }), meus = {};
     encs.forEach(function (e) { meus[e.nome] = 1; });
     var nSem = (D.semEquipe || []).length;
-    var tabs = [['rda', '📄 RDAs'], ['rs', '📊 Resumos'], ['pg', '🗓 Programação'], ['he', '⏰ Escalas'], ['fo', '📝 Formulários'], ['eq', '👥 Equipes' + (nSem ? ' · 🙋 ' + nSem : '')], ['pu', '📋 Punch']];
+    var tabs = [['rda', '📄 RDAs'], ['rs', '📊 Resumos'], ['pg', '🗓 Programação'], ['he', '⏰ Escalas'], ['fo', '📝 Formulários'], ['eq', '👥 Equipes' + (nSem ? ' · 🙋 ' + nSem : '')], ['pu', '📋 Punch'], ['rn', '🧾 RNP']];
     var h = '<div class="rdahead"><div class="num">👔 SUPERVISOR</div><div class="who">' + esc(D.nome) + '</div><div class="meta">' + D.encarregados.length + ' encarregado(s) · ' + D.pessoas.length + ' pessoa(s)</div></div>' +
       (nSem && S.st !== 'eq' ? '<button id="supsemb" style="all:unset;display:block;box-sizing:border-box;width:100%;cursor:pointer;background:#fff4e5;border:2px dashed #e8a400;border-radius:12px;padding:10px 12px;margin-bottom:10px"><b>🙋 ' + nSem + ' pessoa(s) sem equipe</b><br><small>Toque para ver a lista e colocar quem trabalha com os seus encarregados.</small></button>' : '') +
       '<div class="card" style="padding:10px"><div class="grid2"><div><label class="f" style="margin-top:0">De</label><input type="date" id="sude" style="width:100%;min-width:0;box-sizing:border-box" value="' + esc(D.de) + '"></div><div><label class="f" style="margin-top:0">Até</label><input type="date" id="suate" style="width:100%;min-width:0;box-sizing:border-box" value="' + esc(D.ate) + '"></div></div>' +
@@ -2413,6 +2632,12 @@
           });
         };
       });
+    } else if (S.st === 'rn') {
+      c.innerHTML = '<div class="card"><p style="margin-top:0">RNP – Recursos não programados (FO-07-001): retrabalho, não conformidade, falta/erro/revisão de projeto, solicitação do cliente, interferência e falta de liberação. Funciona sem internet; a administração aprova.</p><button class="btn big orange" id="suprn">🧾 Abrir o RNP</button></div>';
+      document.getElementById('suprn').onclick = function () {
+        S.me = { nome: S.sup.nome, curto: S.sup.nome.split(' ')[0], disciplina: 'SUPERVISÃO', sup: true }; S.view = 'rnp'; render();
+        refreshBoot().then(function (ok) { if (ok && S.view === 'rnp' && document.getElementById('sheet').classList.contains('hidden')) render(); });
+      };
     } else {
       c.innerHTML = '<div class="card"><p style="margin-top:0">Lista completa do punch list. Você pode dar baixa nos itens; a baixa vai para verificação da administração.</p><button class="btn big orange" id="suppu">📋 Abrir o punch list</button></div>';
       document.getElementById('suppu').onclick = function () {
