@@ -26,8 +26,8 @@
     A.pass = ''; A.user = null; lsSet('rda_admin_tok', null); lsSet('rda_admin_user', null); A.tab = 'entregas';
     if ($root) render();
   }
-  var ABAS = [['entregas', '📊 Recebimento'], ['exportar', '📄 RDAs e exportação'], ['importar', '⬆️ Importar'], ['he', '⏱ Horas extras'], ['juntas', '🔥 Juntas'], ['punch', '📋 Punch list'], ['rnp', '🧾 RNP'], ['cabos', '🔌 Cabos'], ['avisos', '🔔 Avisos'], ['msg', '✉️ Mensagens'], ['folgas', '🏖 Folgas'], ['feriados', '📅 Feriados'], ['cadastro', '🗂 Cadastro base']];
-  var GRUPOS_ADM = [['rda', '📊 RDAs', ['entregas', 'exportar', 'importar']], ['esc', '📅 Escalas', ['he', 'folgas', 'feriados']], ['campo', '🛠 Campo', ['juntas', 'punch', 'rnp', 'cabos']], ['com', '💬 Comunicação', ['avisos', 'msg', 'whats', 'links']], ['cad', '🗂 Cadastro', ['cadastro', 'usuarios', 'conta']]];
+  var ABAS = [['entregas', '📊 Recebimento'], ['exportar', '📄 RDAs e exportação'], ['importar', '⬆️ Importar'], ['he', '⏱ Horas extras'], ['juntas', '🔥 Juntas'], ['punch', '📋 Punch list'], ['rnp', '🧾 RNP'], ['cabos', '🔌 Cabos'], ['ferr', '🧰 Ferramentas'], ['avisos', '🔔 Avisos'], ['msg', '✉️ Mensagens'], ['folgas', '🏖 Folgas'], ['feriados', '📅 Feriados'], ['cadastro', '🗂 Cadastro base']];
+  var GRUPOS_ADM = [['rda', '📊 RDAs', ['entregas', 'exportar', 'importar']], ['esc', '📅 Escalas', ['he', 'folgas', 'feriados']], ['campo', '🛠 Campo', ['juntas', 'punch', 'rnp', 'cabos', 'ferr']], ['com', '💬 Comunicação', ['avisos', 'msg', 'whats', 'links']], ['cad', '🗂 Cadastro', ['cadastro', 'usuarios', 'conta']]];
   function podeAba(t) { var u = A.user; return !!u && (u.mestre || (u.abas || []).indexOf(t) >= 0); }
   function loadScript(src) {
     return new Promise(function (res, rej) {
@@ -106,7 +106,7 @@
       b.onclick = function () { if (b.dataset.t === 'sair') { sair(); return; } if (b.dataset.t === 'ajuda') { tourAdmin(true); return; } A.tab = b.dataset.t; render(); };
     });
     if (A.tab === 'ajuda') { A.tab = 'entregas'; tourAdmin(true); }
-    if (A.tab === 'links') linksAba(); else if (A.tab === 'whats') whats(); else if (A.tab === 'usuarios') usuarios(); else if (A.tab === 'conta') minhaConta(); else if (A.tab === 'entregas') entregas(); else if (A.tab === 'exportar') exportar(); else if (A.tab === 'feriados') feriados(); else if (A.tab === 'he') horasExtras(); else if (A.tab === 'juntas') juntas(); else if (A.tab === 'punch') punchAdm(); else if (A.tab === 'rnp') rnpAdm(); else if (A.tab === 'cabos') cabosAdm(); else if (A.tab === 'avisos') avisos(); else if (A.tab === 'msg') mensagens(); else if (A.tab === 'folgas') folgas(); else if (A.tab === 'cadastro') cadastro(); else importar();
+    if (A.tab === 'links') linksAba(); else if (A.tab === 'whats') whats(); else if (A.tab === 'usuarios') usuarios(); else if (A.tab === 'conta') minhaConta(); else if (A.tab === 'entregas') entregas(); else if (A.tab === 'exportar') exportar(); else if (A.tab === 'feriados') feriados(); else if (A.tab === 'he') horasExtras(); else if (A.tab === 'juntas') juntas(); else if (A.tab === 'punch') punchAdm(); else if (A.tab === 'rnp') rnpAdm(); else if (A.tab === 'ferr') ferramentas(); else if (A.tab === 'cabos') cabosAdm(); else if (A.tab === 'avisos') avisos(); else if (A.tab === 'msg') mensagens(); else if (A.tab === 'folgas') folgas(); else if (A.tab === 'cadastro') cadastro(); else importar();
   }
 
   function login() {
@@ -2094,15 +2094,80 @@
 
 
   /* ---------- cadastro base ---------- */
-  var CADS = [['enc', '👷 Encarregados'], ['efe', '👥 Efetivo'], ['eqp', '🚜 Equipamentos'], ['area', '📍 Áreas'], ['semeq', '🙋 Sem equipe'], ['setor', '🏢 Setores'], ['sup', '👔 Supervisores'], ['form', '📝 Formulários de campo']];
+  var CADS = [['enc', '👷 Encarregados'], ['efe', '👥 Efetivo'], ['eqp', '🚜 Equipamentos'], ['area', '📍 Áreas'], ['semeq', '🙋 Sem equipe'], ['setor', '🏢 Setores'], ['sup', '👔 Supervisores'], ['form', '📝 Formulários de campo'], ['vis', '👁 Link de consulta']];
   function cadastro() {
     var el = document.getElementById('adm');
     A.cad = A.cad || 'enc';
     el.innerHTML = '<div class="chips" style="margin:0 0 10px">' + CADS.map(function (c) { return '<button data-cad="' + c[0] + '" class="' + (A.cad === c[0] ? 'sel' : '') + '">' + c[1] + '</button>'; }).join('') + '</div><div id="cadbox"><p class="empty">Carregando…</p></div>';
     [].forEach.call(el.querySelectorAll('[data-cad]'), function (b) { b.onclick = function () { A.cad = b.dataset.cad; cadastro(); }; });
-    if (A.cad === 'area') cadAreas(); else if (A.cad === 'efe') cadEfe(); else if (A.cad === 'eqp') cadEqp(); else if (A.cad === 'sup') cadSup(); else if (A.cad === 'form') cadForm(); else if (A.cad === 'semeq') cadSemEq(); else if (A.cad === 'setor') cadSetor(); else cadEnc();
+    if (A.cad === 'area') cadAreas(); else if (A.cad === 'efe') cadEfe(); else if (A.cad === 'eqp') cadEqp(); else if (A.cad === 'sup') cadSup(); else if (A.cad === 'form') cadForm(); else if (A.cad === 'vis') cadVis(); else if (A.cad === 'semeq') cadSemEq(); else if (A.cad === 'setor') cadSetor(); else cadEnc();
   }
 
+  /* ---------- 🧰 Ferramentas e equipamentos (almoxarifado) ---------- */
+  function ferramentas() {
+    var el = document.getElementById('adm');
+    A.ferQ = A.ferQ || '';
+    el.innerHTML = '<div class="card"><div class="card-h"><h2>🧰 Ferramentas e equipamentos na obra</h2></div><p class="small muted" style="margin-top:0">Saldo do RDO de 15/12/2026 (extrato 0274) + chegadas − saídas lançadas pelo almoxarifado no app (Formulários de campo › 🧰). Quem lança é liberado em <b>Cadastro › Formulários de campo</b>.</p>' +
+      '<div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn ok" id="ferx">📊 Excel para o RDO</button></div><div class="search" style="margin-top:10px"><input id="ferq" placeholder="Buscar item" value="' + esc(A.ferQ) + '"></div><div id="fert" style="margin-top:8px"><p class="empty">Carregando…</p></div></div>' +
+      '<div class="card"><div class="card-h"><h2>Lançamentos</h2></div><div id="ferm"><p class="empty">Carregando…</p></div></div>';
+    api('admin_ferr', {}, 90000).then(function (D) {
+      A.ferD = D;
+      var q = norm(A.ferQ), f = function (n) { return String(Math.round((Number(n) || 0) * 100) / 100).replace('.', ','); };
+      var bloco = function (g) {
+        var l = D.itens.filter(function (i) { return i.g === g && (!q || norm(i.d).indexOf(q) >= 0); }).sort(function (a, b) { return a.d.localeCompare(b.d); });
+        return l.length ? '<h3 style="margin:12px 0 4px">' + (g === 'EQUIPAMENTOS' ? '🚜 ' : '🔧 ') + esc(g) + ' (' + l.length + ')</h3><table class="tbl" style="width:100%;font-size:13px"><tr><th style="text-align:left">Descrição</th><th>Na obra</th></tr>' + l.map(function (i) { return '<tr><td>' + esc(i.d) + '</td><td style="text-align:center;font-weight:700;color:' + (i.t > 0 ? '#0b2a5b' : '#9aa3b2') + '">' + f(i.t) + ' ' + (i.u === 'M' ? 'm' : '') + '</td></tr>'; }).join('') + '</table>' : '';
+      };
+      document.getElementById('fert').innerHTML = bloco('EQUIPAMENTOS') + bloco('MÁQUINAS E FERRAMENTAS') || '<p class="empty">Nada encontrado.</p>';
+      var mv = D.movs.filter(function (m) { return m.tipo !== 'SALDO'; });
+      document.getElementById('ferm').innerHTML = mv.length ? '<div style="max-height:420px;overflow:auto">' + mv.map(function (m) {
+        return '<div class="rdaline"><div class="tx"><b>' + br(m.date) + ' · ' + (m.tipo === 'SAIDA' ? '<span style="color:#d93025">− saída</span>' : '<span style="color:#1e8e3e">+ chegada</span>') + ' ' + f(m.q) + ' ' + (m.u === 'M' ? 'm' : 'un') + '</b><small>' + esc(m.d) + (m.obs ? ' · ' + esc(m.obs) : '') + ' · ' + esc(m.por) + ' · ' + esc(m.em) + '</small></div><button class="btn sm danger" data-ferdel="' + esc(m.id) + '">✕</button></div>';
+      }).join('') + '</div>' : '<p class="empty">Nenhuma chegada ou saída lançada ainda.</p>';
+      [].forEach.call(document.querySelectorAll('[data-ferdel]'), function (b) { b.onclick = function () { if (!confirm('Apagar este lançamento? O total volta a ser calculado sem ele.')) return; busy('Apagando…'); api('admin_ferrDel', { id: b.dataset.ferdel }, 60000).then(function () { done('Apagado ✓'); ferramentas(); }).catch(function (e) { done('Erro: ' + e.message); }); }; });
+    }).catch(function (e) { document.getElementById('fert').innerHTML = '<div class="alert bad">' + esc(e.message) + '</div>'; });
+    document.getElementById('ferq').oninput = function () { A.ferQ = this.value; clearTimeout(A.ferT); A.ferT = setTimeout(function () { ferramentas(); var i = document.getElementById('ferq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 400); };
+    document.getElementById('ferx').onclick = function () {
+      var D = A.ferD; if (!D) return done('Aguarde carregar');
+      busy('Montando planilha…');
+      loadScript('jszip.min.js').then(function () { return loadScript('xlsxw.js'); }).then(function () {
+        var ex = [['Equipamento', 'Grupo', 'Total', 'Unid.']];
+        D.itens.slice().sort(function (a, b) { return a.d.localeCompare(b.d); }).forEach(function (i) { ex.push([i.d, i.g, Math.round(i.t * 100) / 100, i.u === 'M' ? 'm' : 'un']); });
+        var mv = [['Data', 'Tipo', 'Grupo', 'Descrição', 'Quantidade', 'Unid.', 'Observação', 'Lançado por', 'Enviado em']];
+        D.movs.slice().reverse().forEach(function (m) { mv.push([br(m.date), m.tipo === 'SAIDA' ? 'SAÍDA' : m.tipo === 'SALDO' ? 'SALDO INICIAL' : 'CHEGADA', m.g, m.d, m.q, m.u === 'M' ? 'm' : 'un', m.obs, m.por, m.em]); });
+        return window.makeXlsx([{ name: 'Para o RDO', rows: ex, head: { titulo: 'FERRAMENTAS E EQUIPAMENTOS NA OBRA' } }, { name: 'Lançamentos', rows: mv, head: { titulo: 'CHEGADAS E SAÍDAS – ALMOXARIFADO' } }]).then(function (blob) { download(blob, today() + ' - Ferramentas e equipamentos na obra.xlsx'); done('Planilha pronta ✓'); });
+      }).catch(function (e) { done('Erro: ' + e.message); });
+    };
+  }
+  /* ----- 👁 link de consulta: quem vê o quê (entra só com o nome) ----- */
+  var VIS_NOMES = { he: '⏰ Escalas e extensões', qe: '👥 Quadro de equipes', eq: '🚜 Equipamentos e frota', fe: '🧰 Ferramentas (almoxarifado)' };
+  function visLink() { return location.href.replace(/admin\.html.*$/, 'consulta.html'); }
+  function cadVis() {
+    var box = document.getElementById('cadbox');
+    api('admin_visList').then(function (r) {
+      box.innerHTML = '<div class="card"><div class="card-h"><h2>👁 Link de consulta</h2><button class="btn sm" id="visnovo">＋ Pessoa</button></div><p class="small muted" style="margin-top:0">A pessoa abre o link e digita o nome. Ela só <b>vê</b> o que estiver marcado aqui; não consegue alterar nada. Atenção: quem tiver o link e souber um nome cadastrado consegue entrar.</p>' +
+        '<label class="f">Link para mandar</label><div style="display:flex;gap:8px"><input id="vislink" readonly value="' + esc(visLink()) + '" style="flex:1"><button class="btn sm" id="viscp">Copiar</button></div>' +
+        (r.lista.length ? r.lista.map(function (v, i) { return '<div class="rdaline" data-vis="' + i + '" style="cursor:pointer"><div class="tx"><b>' + esc(v.nome) + (v.ativo ? '' : ' <span class="tag" style="background:#fdecea;color:#b71c1c">bloqueado</span>') + '</b><small>' + (v.ver.map(function (x) { return VIS_NOMES[x]; }).join(' · ') || 'nada liberado') + '</small></div><span class="go">›</span></div>'; }).join('') : '<p class="empty">Ninguém cadastrado ainda.</p>') + '</div>';
+      document.getElementById('viscp').onclick = function () { var i = document.getElementById('vislink'); i.select(); try { navigator.clipboard.writeText(i.value); } catch (e) { document.execCommand('copy'); } done('Link copiado ✓'); };
+      document.getElementById('visnovo').onclick = function () { visForm(null); };
+      [].forEach.call(box.querySelectorAll('[data-vis]'), function (d) { d.onclick = function () { visForm(r.lista[+d.dataset.vis]); }; });
+    }).catch(function (e) { box.innerHTML = '<div class="alert bad">' + esc(e.message) + '</div>'; });
+  }
+  function visForm(v) {
+    var novo = !v; v = v || { nome: '', ver: [], ativo: true };
+    var b = sheetUI('<h3>' + (novo ? 'Nova pessoa no link de consulta' : 'Editar acesso') + '</h3><label class="f">Nome (como a pessoa vai digitar)</label><input id="vsn" value="' + esc(v.nome) + '" placeholder="Ex.: MARIA EUGENIA CORDEIRO VARGAS DE MOURA">' +
+      '<label class="f">O que ela pode ver</label>' + Object.keys(VIS_NOMES).map(function (k) { return '<label class="chk" style="margin:4px 0"><input type="checkbox" data-vv="' + k + '"' + (v.ver.indexOf(k) >= 0 ? ' checked' : '') + '> ' + VIS_NOMES[k] + '</label>'; }).join('') +
+      '<label class="chk" style="margin-top:10px"><input type="checkbox" id="vsa"' + (v.ativo ? ' checked' : '') + '> <b>Acesso liberado</b> (desmarque para bloquear)</label>' +
+      '<button class="btn block" id="vsok" style="margin-top:12px">Salvar</button>' + (novo ? '' : '<button class="btn block danger" id="vsdel" style="margin-top:8px">Remover</button>') + '<button class="btn block ghost" id="vsno" style="margin-top:8px">Cancelar</button>');
+    b.querySelector('#vsno').onclick = closeUI;
+    var salva = function (rem) {
+      var ver = [].filter.call(b.querySelectorAll('[data-vv]'), function (c) { return c.checked; }).map(function (c) { return c.dataset.vv; });
+      if (!rem && !b.querySelector('#vsn').value.trim()) return done('Informe o nome');
+      if (!rem && !ver.length) return done('Marque pelo menos uma informação');
+      busy('Salvando…');
+      api('admin_visSave', { orig: v.nome, v: { nome: b.querySelector('#vsn').value, ver: ver, ativo: b.querySelector('#vsa').checked }, remove: !!rem }).then(function () { closeUI(); done('Salvo ✓'); cadVis(); }).catch(function (e) { done('Erro: ' + e.message); });
+    };
+    b.querySelector('#vsok').onclick = function () { salva(false); };
+    var bd = b.querySelector('#vsdel'); if (bd) bd.onclick = function () { if (confirm('Remover ' + v.nome + ' do link de consulta?')) salva(true); };
+  }
   /* ----- 👔 acessos dos supervisores (página própria, com senha) ----- */
   function supLink() { return location.href.replace(/admin\.html.*$/, 'supervisor.html'); }
   function cadSup() {
@@ -2123,7 +2188,7 @@
     var gr = {}; ativos.forEach(function (s) { var k = s.lider || ''; (gr[k] = gr[k] || []).push(s); });
     var linha = function (s) {
       var eq = s.encs.length + ' equipe(s)' + (s.setores.length ? ' · ' + s.setores.length + ' setor(es)' : '');
-      return '<div class="rdaline"><div class="tx" data-sup="' + esc(s.nome) + '" style="cursor:pointer"><b>' + esc(s.nome) + '</b>' + (s.geral ? ' <span class="tag" style="background:#e8f0fe;color:#1a56c4">⭐ geral · todas as disciplinas</span>' : '') + (s.projetos ? ' <span class="tag" style="background:#eef3fb;color:#0b2a5b">📁 projetos</span>' : '') + (s.acesso === false ? ' <span class="tag" style="background:#fde8e8;color:#b42318">🔒 sem acesso à página</span>' : '') + (s.cadastrado ? '' : ' <span class="tag" style="background:#fff4e5;color:#b26a00">sem cadastro</span>') +
+      return '<div class="rdaline"><div class="tx" data-sup="' + esc(s.nome) + '" style="cursor:pointer"><b>' + esc(s.nome) + '</b>' + (s.geral ? ' <span class="tag" style="background:#e8f0fe;color:#1a56c4">⭐ geral · todas as disciplinas</span>' : '') + (s.projetos ? ' <span class="tag" style="background:#eef3fb;color:#0b2a5b">📁 projetos</span>' : '') + (s.logistica ? ' <span class="tag" style="background:#efebe9;color:#5d4037">🚚 logística</span>' : '') + (s.acesso === false ? ' <span class="tag" style="background:#fde8e8;color:#b42318">🔒 sem acesso à página</span>' : '') + (s.cadastrado ? '' : ' <span class="tag" style="background:#fff4e5;color:#b26a00">sem cadastro</span>') +
         '<small style="display:block">' + esc([s.disciplina, eq, s.telefone].filter(Boolean).join(' · ')) + '</small>' +
         (s.encs.length || s.setores.length ? '<small class="muted" style="display:block">' + esc(s.encs.map(function (e) { return e.curto; }).concat(s.setores.map(function (e) { return '🏢 ' + e.disciplina; })).join(', ')) + '</small>' : '') + '</div>' +
         '<button class="btn sm ghost" data-supeq="' + esc(s.nome) + '" style="flex:0 0 auto">Equipes</button></div>';
@@ -2154,13 +2219,14 @@
       '<label class="f">Líder (a quem ele responde)</label><input id="spl" value="' + esc(s.lider) + '" autocapitalize="characters" list="spll" placeholder="Nome do coordenador / gerente"><datalist id="spll">' + Object.keys(lids).sort().map(function (n) { return '<option value="' + esc(n) + '">' + esc(lids[n]) + '</option>'; }).join('') + '</datalist>' +
       '<label class="f">Cargo do líder</label><input id="spg" value="' + esc(s.cargoLider) + '" autocapitalize="characters" list="spgl"><datalist id="spgl">' + Object.keys(cargos).sort().map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>' +
       '<label class="chk" style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="spgeral"' + (s.geral ? ' checked' : '') + '> ⭐ Supervisor geral: vê todas as disciplinas na página do supervisor</label>' +
+      '<label class="chk" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="splog"' + (s.logistica ? ' checked' : '') + '> 🚚 Logística: vê todas as escalas, a própria equipe, equipamentos dos RDAs, frota e ferramentas (só consulta)</label>' +
       '<label class="chk" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="spacs"' + (s.acesso === false ? '' : ' checked') + '> 🔓 Liberar o acesso à página do supervisor (desmarque para bloquear)</label>' +
       '<label class="chk" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="spproj"' + (s.projetos ? ' checked' : '') + '> 📁 Mostrar o link dos projetos da obra (01-ARQUIVO TÉCNICO, só consulta)</label>' +
       '<label class="chk" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="spa"' + (s.ativo ? ' checked' : '') + '> Ativo</label>' +
       (!novo && s.nome ? '<p class="small muted">Se mudar o nome, as equipes ligadas a ele passam para o nome novo.</p>' : '') +
       '<div class="row" style="margin-top:14px"><button class="btn" id="spok">' + (novo ? 'Cadastrar' : 'Salvar') + '</button>' + (novo ? '' : '<button class="btn ghost" id="speq">Equipes</button>') + '</div>');
     b.querySelector('#spok').onclick = function () {
-      var v = { nome: b.querySelector('#spn').value, disciplina: b.querySelector('#spd').value, chapa: b.querySelector('#spc').value, telefone: b.querySelector('#spt').value, lider: b.querySelector('#spl').value, cargoLider: b.querySelector('#spg').value, ativo: b.querySelector('#spa').checked, geral: b.querySelector('#spgeral').checked, projetos: b.querySelector('#spproj').checked, acesso: b.querySelector('#spacs').checked };
+      var v = { nome: b.querySelector('#spn').value, disciplina: b.querySelector('#spd').value, chapa: b.querySelector('#spc').value, telefone: b.querySelector('#spt').value, lider: b.querySelector('#spl').value, cargoLider: b.querySelector('#spg').value, ativo: b.querySelector('#spa').checked, geral: b.querySelector('#spgeral').checked, projetos: b.querySelector('#spproj').checked, acesso: b.querySelector('#spacs').checked, logistica: b.querySelector('#splog').checked };
       if (!v.nome.trim()) return done('Informe o nome');
       if (!v.ativo && s.ativo && (s.encs || []).length && !confirm(s.nome + ' ainda tem ' + s.encs.length + ' equipe(s). Desativar mesmo assim? (as equipes continuam com ele até você mudar em Equipes)')) return;
       busy('Salvando…');
@@ -2195,7 +2261,7 @@
     }).catch(function (e) { done('Erro: ' + e.message); });
   }
   /* ----- 📝 quem pode abrir cada formulário de campo ----- */
-  var FORMS_ADM = [['cabos', '🔌 Lançamento de cabos'], ['solda', '🔥 Solda de juntas e suportes'], ['arm', '🧱 Montagem de armação'], ['punch', '📋 Punch list'], ['he', '⏰ Escala / hora extra']];
+  var FORMS_ADM = [['almox', '🧰 Ferramentas e equipamentos (almoxarifado)'], ['cabos', '🔌 Lançamento de cabos'], ['solda', '🔥 Solda de juntas e suportes'], ['arm', '🧱 Montagem de armação'], ['punch', '📋 Punch list'], ['he', '⏰ Escala / hora extra']];
   function cadForm() {
     var box = document.getElementById('cadbox');
     Promise.all([api('admin_supList'), api('admin_efeList')]).then(function (x) {
