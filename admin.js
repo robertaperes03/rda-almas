@@ -2556,15 +2556,14 @@
   function quadroDisc(ef, o) {
     var info = ef.encInfo || [], porEnc = {};
     ef.pessoas.forEach(function (p) { if (p.enc !== 'DESLIGADO') (porEnc[p.enc] = porEnc[p.enc] || []).push(p); });
-    var ordena = function (enc, l) {
-      var lid = function (p) { return nf(p.nome).indexOf(nf(enc)) === 0 || nf(enc).indexOf(nf(p.nome)) === 0 || /^(ENCARREGADO|MESTRE)/.test(nf(p.funcao)) ? 1 : 0; };
-      return l.map(function (p) { return { chapa: p.chapa, nome: p.nome, funcao: p.funcao, lider: lid(p), mo: p.mo }; }).sort(function (a, b) { return b.lider - a.lider || a.funcao.localeCompare(b.funcao) || a.nome.localeCompare(b.nome); });
-    };
+    var ordena = function (enc, l) { return window.ordenaEquipe(enc, l); };
+    // encarregado que está trabalhando na equipe de outro (ex.: Evandes na equipe do Diogo): sem quadro vazio
+    var emOutra = function (e) { return !(porEnc[e.nome] || []).length && Object.keys(porEnc).some(function (k) { return k !== e.nome && k !== 'DESLIGADO' && porEnc[k].some(function (p) { return window.mesmoNome(p.nome, e.nome); }); }); };
     var eqDe = function (e, extra) {
       var ps = ordena(e.nome, porEnc[e.nome] || []), cob = info.filter(function (x) { return x.equipeDe === e.nome; }).map(function (x) { return x.curto || x.nome; });
-      return Object.assign({ sup: e.supervisor || '', enc: e.nome, obs: cob.length ? 'RDA também por ' + cob.join(', ') : '', pessoas: ps, mod: ps.filter(function (p) { return p.mo === 'MOD'; }).length, moi: ps.filter(function (p) { return p.mo === 'MOI'; }).length }, extra || {});
+      return Object.assign({ disc: e.disciplina || '', local: e.local || (e.setor ? '' : 'OBRA'), sup: e.supervisor || '', enc: e.nome, obs: cob.length ? 'RDA também por ' + cob.join(', ') : '', pessoas: ps, mod: ps.filter(function (p) { return p.mo === 'MOD'; }).length, moi: ps.filter(function (p) { return p.mo === 'MOI'; }).length }, extra || {});
     };
-    var campo = info.filter(function (e) { return !e.setor && !e.equipeDe; }), gr = {}, conhecidos = {};
+    var campo = info.filter(function (e) { return !e.setor && !e.equipeDe && !emOutra(e); }), gr = {}, conhecidos = {};
     info.forEach(function (e) { conhecidos[e.nome] = 1; });
     campo.forEach(function (e) { var k = o.modo === 'sup' ? (e.supervisor || 'SEM SUPERVISOR') : (e.disciplina || 'SEM DISCIPLINA'); (gr[k] = gr[k] || []).push(e); });
     var grupos = Object.keys(gr).sort().map(function (k) {
@@ -2608,9 +2607,16 @@
     }).then(function () { done('PDF pronto ✓'); }).catch(function (e) { done('Erro: ' + e.message); });
   }
   /* Excel: uma aba por quadro no modelo do PDF + aba Lista */
-  function quadroAba(D, emitido) {
+  function quadroAba(D, emitido, logo) {
     var C = [], M = [], r = 0, put = function (rr, c, v, st) { C.push([rr, c, v, st]); }, mg = function (r1, c1, r2, c2, v, st) { for (var i = r1; i <= r2; i++) for (var j = c1; j <= c2; j++) put(i, j, i === r1 && j === c1 ? v : '', st); if (r2 > r1 || c2 > c1) M.push([r1, c1, r2, c2]); };
-    mg(0, 0, 0, 6, D.titulo, 2); mg(1, 0, 1, 6, 'PABH 059 25 - AURA MINERALS - BRITAGEM - ALMAS-TO', 3); mg(2, 0, 2, 6, 'Emitido em ' + emitido, 18); r = 4;
+    // cabeçalho no modelo do Organograma: logo, título e Contrato/Data Status/PMO/REV
+    var H = {};
+    mg(0, 0, 3, 1, '', 27);
+    mg(0, 2, 3, 4, D.titulo + '\n' + 'PABH 059 25 - AURA MINERALS - BRITAGEM - ALMAS-TO', 35);
+    put(0, 5, 'Contrato:', 25); put(1, 5, 'PABH 059 25', 26); put(2, 5, 'Data Status:', 25); put(3, 5, emitido, 26);
+    put(0, 6, 'PMO', 26); put(1, 6, 'ORGANOGRAMA', 26); put(2, 6, 'REV.:00', 26); put(3, 6, 'PÁGINA: 1 DE 1', 26);
+    [0, 1, 2, 3].forEach(function (i) { H[i] = 30; });
+    r = 5;
     var bloco = function (eq, c, y) {
       mg(y, c, y, c, (eq.rotSup || 'SUPERVISOR') + ':', 5); mg(y, c + 1, y, c + 2, eq.sup || '–', 6); y++;
       mg(y, c, y, c, (eq.rotulo || 'ENCARREGADO') + ':', 7); mg(y, c + 1, y, c + 2, (eq.enc || '') + (eq.obs ? '   ·   ' + eq.obs : ''), 8); y++;
@@ -2625,19 +2631,19 @@
       for (var i = 0; i < g.equipes.length; i += 2) { var y1 = bloco(g.equipes[i], 0, r), y2 = g.equipes[i + 1] ? bloco(g.equipes[i + 1], 4, r) : r; r = Math.max(y1, y2) + 1; }
       r++;
     });
-    return { cells: C, merges: M, widths: [14, 40, 32, 3, 14, 40, 32], landscape: true };
+    return { cells: C, merges: M, widths: [14, 40, 32, 3, 14, 40, 32], heights: H, landscape: true, img: logo ? { data: logo, c: 0, r: 0, dx: 30, dy: 26, w: 300, h: 81 } : null };
   }
   function quadroXlsx(o, ef) {
     busy('Montando a planilha…');
-    Promise.all([quadroEf(ef), loadScript('jszip.min.js').then(function () { return loadScript('xlsxw.js'); })]).then(function (x) {
-      var L = quadroDados(x[0], o), agora = new Date(), emit = br(today()) + ' ' + agora.toTimeString().slice(0, 5), usados = {}, lista = [['Quadro', 'Grupo', 'Supervisor / Responsável', 'Encarregado / Setor', 'Matrícula', 'Nome', 'Função', 'MOD/MOI', 'Líder']];
+    Promise.all([quadroEf(ef), loadScript('jszip.min.js').then(function () { return loadScript('xlsxw.js'); }), toDataURL('logo.jpg').catch(function () { return ''; })]).then(function (x) {
+      var L = quadroDados(x[0], o), logo = x[2], emit = br(today()), usados = {}, lista = [['Quadro', 'Grupo', 'Supervisor / Responsável', 'Encarregado / Setor', 'Matrícula', 'Nome', 'Função', 'MOD/MOI', 'Líder']];
       if (!L.length) throw new Error('nada para mostrar');
       var abas = L.map(function (D) {
         var n = String(D.nome || 'Quadro').replace(/[\\\/\?\*\[\]:]/g, ' ').slice(0, 28), k = n, i = 2; while (usados[k.toUpperCase()]) k = n.slice(0, 26) + ' ' + i++; usados[k.toUpperCase()] = 1;
         D.grupos.forEach(function (g) { g.equipes.forEach(function (eq) { eq.pessoas.forEach(function (q) { lista.push([D.nome || '', g.titulo, eq.sup || '', eq.enc || '', q.chapa, q.nome, q.funcao, q.mo || '', q.lider ? 'SIM' : '']); }); }); });
-        return Object.assign({ name: k }, quadroAba(D, emit));
+        return Object.assign({ name: k }, quadroAba(D, emit, logo));
       });
-      abas.push({ name: 'Lista', rows: lista });
+      abas.push({ name: 'Lista', rows: lista, head: { titulo: 'LISTA NOMINAL POR EQUIPE', emitido: emit }, img: logo ? { data: logo, c: 0, r: 0, dx: 12, dy: 18, w: 260, h: 70 } : null });
       return window.makeXlsx(abas).then(function (blob) { download(blob, quadroArq(o, 'xlsx')); done('Planilha pronta ✓ (' + (lista.length - 1) + ' pessoas)'); });
     }).catch(function (e) { done('Erro: ' + e.message); });
   }

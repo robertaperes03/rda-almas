@@ -2650,12 +2650,12 @@
     var D = S.supD; if (!D) return;
     var nf2 = function (s) { return norm(s).trim(); }, gr = {};
     var eqDe = function (e) {
-      var ps = D.pessoas.filter(function (p) { return p.enc === e.nome; }).map(function (p) { var lid = nf2(p.nome).indexOf(nf2(e.nome)) === 0 || nf2(e.nome).indexOf(nf2(p.nome)) === 0 || /^(ENCARREGADO|MESTRE)/.test(nf2(p.funcao)) ? 1 : 0; return { chapa: p.chapa, nome: p.nome, funcao: p.funcao, mo: p.mo, lider: lid }; })
-        .sort(function (a, b) { return b.lider - a.lider || a.funcao.localeCompare(b.funcao) || a.nome.localeCompare(b.nome); });
+      var ps = window.ordenaEquipe(e.nome, D.pessoas.filter(function (p) { return p.enc === e.nome; }));
       var cob = D.encarregados.filter(function (x) { return x.equipeDe === e.nome; }).map(function (x) { return x.curto || x.nome; });
       return { sup: D.nome, enc: e.nome, obs: cob.length ? 'RDA também por ' + cob.join(', ') : '', pessoas: ps, mod: ps.filter(function (p) { return p.mo === 'MOD'; }).length, moi: ps.filter(function (p) { return p.mo === 'MOI'; }).length };
     };
-    D.encarregados.filter(function (e) { return !e.equipeDe; }).forEach(function (e) { (gr[e.disciplina || 'SEM DISCIPLINA'] = gr[e.disciplina || 'SEM DISCIPLINA'] || []).push(e); });
+    var emOutra = function (e) { return !D.pessoas.some(function (p) { return p.enc === e.nome; }) && D.pessoas.some(function (p) { return p.enc !== e.nome && window.mesmoNome(p.nome, e.nome); }); };
+    D.encarregados.filter(function (e) { return !e.equipeDe && !emOutra(e); }).forEach(function (e) { (gr[e.disciplina || 'SEM DISCIPLINA'] = gr[e.disciplina || 'SEM DISCIPLINA'] || []).push(e); });
     var Q = { titulo: 'QUADRO DE EQUIPES – SUPERVISOR ' + D.nome, grupos: Object.keys(gr).sort().map(function (k) { var eqs = gr[k].sort(function (a, b) { return (a.curto || a.nome).localeCompare(b.curto || b.nome); }).map(eqDe); return { titulo: k, sub: eqs.length + ' equipe(s)   ·   ' + eqs.reduce(function (t, q) { return t + q.pessoas.length; }, 0) + ' pessoa(s)', equipes: eqs }; }) };
     toast('Montando o quadro…', 8000);
     supPdfBase().then(function (logo) { return window.newPdfDoc().then(function (doc) { window.buildQuadroEquipesPdf(Q, { juntar: true, logo: logo, emitido: br(today()) + ' ' + new Date().toTimeString().slice(0, 5), por: D.nome }, doc); return doc.save(today() + ' - Quadro de equipes - ' + D.nome + '.pdf'); }); })

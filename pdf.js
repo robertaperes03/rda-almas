@@ -23,6 +23,31 @@
   var MURO = ['MONTAGEM DAS ESCAMAS', 'ALINHAMENTO DAS ESCAMAS', 'REATERRO E COMPACTAÇÃO - 1ª CAMADA', 'LANÇAMENTO DE BRITA - 1ª CAMADA',
     'APLICAÇÃO DAS FITAS METÁLICAS', 'REATERRO E COMPACTAÇÃO - 2ª CAMADA', 'LANÇAMENTO DE BRITA - 2ª CAMADA'];
 
+
+  /* ---------- quadro de equipes: líder e hierarquia das funções ---------- */
+  function qn(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+  // mesmo nome mesmo com abreviação/erro de digitação no fim das palavras (ex.: EDSON CARLO BEZERRA × EDSON CARLOS BEZERRA)
+  window.mesmoNome = function (a, b) {
+    var x = qn(a).split(' '), y = qn(b).split(' ');
+    if (!x[0] || !y[0]) return false;
+    if (x.join(' ') === y.join(' ')) return true;
+    var curto = x.length <= y.length ? x : y, longo = curto === x ? y : x;
+    if (curto.length >= 2 && curto.every(function (w, i) { return longo[i] && (longo[i].indexOf(w) === 0 || w.indexOf(longo[i]) === 0); })) return true;
+    return false;
+  };
+  // nível hierárquico da função (menor = mais alto)
+  var HIER = [[/^(GERENTE|COORDENADOR|ENGENHEIRO)/, 0], [/^SUPERVISOR/, 1], [/^ENCARREGADO/, 2], [/^MESTRE/, 3], [/^(LIDER|TOPOGRAFO|INSPETOR|TECNICO|ANALISTA|LABORATORISTA|ALMOXARIFE|ASSISTENTE)/, 4],
+    [/^MEIO OFICIAL/, 6], [/^(AUXILIAR|VIGIA|ZELADOR|COPEIR)/, 7], [/^(AJUDANTE|SERVENTE)/, 8]];
+  window.nivelFuncao = function (f) { var t = qn(f); for (var i = 0; i < HIER.length; i++) if (HIER[i][0].test(t)) return HIER[i][1]; return 5; };
+  // grau dentro da função: IV > III > II > I, SR > PL > JR, N2 > N1
+  function grau(f) { var t = ' ' + qn(f) + ' ', m = t.match(/ (IV|III|II|I|V) /); var g = m ? { I: 1, II: 2, III: 3, IV: 4, V: 5 }[m[1]] : 0; if (/ SR /.test(t)) g = 3; else if (/ PL /.test(t)) g = 2; else if (/ JR /.test(t)) g = 1; m = t.match(/ N(\d) /); if (m) g = +m[1]; return g; }
+  /** ordena a equipe: líder primeiro, depois a hierarquia das funções */
+  window.ordenaEquipe = function (enc, l) {
+    var lid = function (p) { return enc && enc !== '~' && (window.mesmoNome(p.nome, enc) || /^(ENCARREGADO|MESTRE)/.test(qn(p.funcao))) ? 1 : 0; };
+    return l.map(function (p) { return { chapa: p.chapa, nome: p.nome, funcao: p.funcao, lider: lid(p), mo: p.mo, local: p.local || '', _n: window.nivelFuncao(p.funcao), _g: grau(p.funcao) }; })
+      .sort(function (a, b) { return b.lider - a.lider || a._n - b._n || b._g - a._g || String(a.funcao).localeCompare(b.funcao) || String(a.nome).localeCompare(b.nome); });
+  };
+
   function br(s) { if (!s) return ''; var a = String(s).split('-'); return a.length === 3 ? a[2] + '/' + a[1] + '/' + a[0] : s; }
   function brs(s) { if (!s) return ''; var a = String(s).split('-'); return a.length === 3 ? a[2] + '/' + a[1] : s; }
 
