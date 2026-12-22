@@ -14,7 +14,7 @@
     { s: '12X36', w: false, c: '#00796b' }, { s: 'VERIFICAR', w: false, c: '#f9a825' }];
 
   var PREMARCA = ['FÉRIAS', 'ATESTADO', 'AFASTADO INSS', 'FOLGA DE CAMPO'];
-  window.APP_V = 'v27';
+  window.APP_V = 'v28';
   var S = { boot: null, me: null, key: '', draft: null, syncing: false, online: navigator.onLine, pending: 0, saveT: null };
   var $app = document.getElementById('app');
 
@@ -583,6 +583,7 @@
         if (d.date === hoje && agora.getHours() < 17) return false; // o de hoje só cobra no fim do dia
         var tem = (d.atividades || []).length || (d.paralisacoes || []).length || (d.clima && (d.clima.dia || d.clima.tarde));
         if (d.state === 'alterado') return true;
+        if (((S.boot && S.boot.baixas) || {})[d.date]) return false; // a administração deu baixa: não cobra mais
         return d.state === 'rascunho' && tem && !srv[d.date];
       }).sort(function (a, b) { return a.date < b.date ? -1 : 1; });
       var old = document.getElementById('avisoNE'); if (old) old.remove();
@@ -2570,11 +2571,12 @@
             if (cc.via) return '<td class="ok" data-pdf="' + esc(cc.via.id) + '" title="' + esc(cc.obs) + '" style="background:#e3f2fd;color:#0b4f9c">✓<br><small>' + esc((cc.via.enc || '').split(' ')[0]) + '</small></td>';
             if (cc.rda) return '<td class="ok" data-pdf="' + esc(cc.rda.id) + '" title="' + esc(cc.numero) + '"' + (cc.atraso ? ' style="background:#fff1e6;color:#a34600"' : '') + '>✓' + (cc.atraso ? '<br><small>+' + cc.atraso + 'd</small>' : '') + '</td>';
             if (cc.pap) return '<td class="ok" data-pap="1" title="Entregue em papel">✓</td>';
+            if (cc.status === 'Não feito') return '<td style="background:#efe7e6;color:#8d3a2a;font-weight:700" title="Baixa: RDA não feito">N/F</td>';
             if (cc.status === 'Pendente') return '<td class="pend" title="' + esc(cc.sit) + '">✗</td>';
             if (cc.status === 'No prazo') return '<td style="background:#fff8e1;color:#a36b00;font-weight:700" title="Prazo ' + esc(br(cc.prazo.slice(0, 10)) + ' 09:00') + '">…</td>';
             return '<td class="na" title="' + esc(cc.sit + (cc.obs ? ' – ' + cc.obs : '')) + '"><small>' + esc(CT.ABREV[cc.sit] || cc.sit.slice(0, 3)) + '</small></td>';
           }).join('') + '</tr>';
-        }).join('') + '</tbody></table></div><p class="small muted">✓ entregue (toque para abrir o PDF; laranja = com atraso; azul = consta no RDA de outro encarregado) · … ainda no prazo (até 09:00 do próximo dia de atividade) · ✗ atrasado · siglas = situação que não cobra RDA (DSR, FER, F.C = folga de campo, PAR, CHU, N/T, PAP = papel…)</p></div>';
+        }).join('') + '</tbody></table></div><p class="small muted">✓ entregue (toque para abrir o PDF; laranja = com atraso; azul = consta no RDA de outro encarregado) · … ainda no prazo (até 09:00 do próximo dia de atividade) · ✗ atrasado · siglas = situação que não cobra RDA (DSR, FER, F.C = folga de campo, PAR, CHU, N/T, PAP = papel…) · N/F = RDA não feito (baixa da administração)</p></div>';
       } else x = '<div class="card" id="supmapa"><p class="empty" style="margin:0">Carregando o mapa de recebimento…</p></div>';
       var l = D.rdas.filter(function (r) { return meus[r.enc]; }).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : a.enc.localeCompare(b.enc); });
       var sm = function (f) { return l.reduce(function (t, r) { return t + (Number(r[f]) || 0); }, 0); }, fo = D.forms.filter(function (f) { return meus[f.enc]; }), sf = function (f) { return fo.reduce(function (t, o) { return t + (Number(o[f]) || 0); }, 0); };

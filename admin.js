@@ -7,7 +7,7 @@
   var A = { pass: lsGet('rda_admin_tok') || '', user: (function () { try { return JSON.parse(lsGet('rda_admin_user') || 'null'); } catch (e) { return null; } })(), tab: 'entregas', grupo: {}, date: null, dias: 7, todos: false, de: null, ate: null, list: null };
   var DIAS = ['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB'];
   var DIAS_EXT = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
-  var ABREV = { 'SEM ESCALA': 'S/E', 'DOMINGO / DSR': 'DSR', 'FERIADO': 'FER', 'FOLGA DE CAMPO': 'F.C', 'SEM ATIVIDADE': 'S/A', 'PARALISAÇÃO': 'PAR', 'PARALISAÇÃO CLIMÁTICA': 'CHU', 'AGUARDANDO LIBERAÇÃO': 'AG.L', 'FOLGA': 'FOL', 'FÉRIAS': 'FÉR', 'ATESTADO / MÉDICO': 'ATE', 'FALTA JUSTIFICADA': 'F.J', 'NÃO TEM RDA': 'N/T', 'ENTREGUE EM PAPEL': 'PAP', 'ANTES DO INÍCIO': '—' };
+  var ABREV = { 'SEM ESCALA': 'S/E', 'DOMINGO / DSR': 'DSR', 'FERIADO': 'FER', 'FOLGA DE CAMPO': 'F.C', 'SEM ATIVIDADE': 'S/A', 'PARALISAÇÃO': 'PAR', 'PARALISAÇÃO CLIMÁTICA': 'CHU', 'AGUARDANDO LIBERAÇÃO': 'AG.L', 'FOLGA': 'FOL', 'FÉRIAS': 'FÉR', 'ATESTADO / MÉDICO': 'ATE', 'FALTA JUSTIFICADA': 'F.J', 'NÃO TEM RDA': 'N/T', 'ENTREGUE EM PAPEL': 'PAP', 'RDA NÃO FEITO': 'N/F', 'ANTES DO INÍCIO': '—' };
   function p2(n) { return ('0' + n).slice(-2); }
   function today() { var d = new Date(); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); }
   function addDays(s, n) { var d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); }
@@ -58,6 +58,7 @@
     else if (!ov && !r && e.inicio && d < e.inicio) sit = 'ANTES DO INÍCIO';
     else if (!ov && !r && j.inicio && d < j.inicio && sit === 'TRABALHO NORMAL') sit = 'ENTREGUE EM PAPEL';
     var cobra = sit === 'ANTES DO INÍCIO' ? false : (j.listaSituacoes.filter(function (x) { return x[0] === sit; })[0] || [sit, true])[1];
+    var baixa = sit === BAIXA; if (baixa) cobra = true; // baixa: conta como previsto e não feito, mas não cobra mais
     var prazo = prazoDe(e, d, j), agora = j.agora || (today() + ' 23:59');
     var out = { rda: r, sit: sit, obs: ov ? ov.o : (fo ? 'Folga de campo ' + br(fo.ini).slice(0, 5) + '–' + br(fo.fim).slice(0, 5) + (fo.subst ? (fo.tipo === 'ENCARREGADO' ? ', equipe no RDA de ' : ', RDA por ') + fo.subst : '') : ''), cobra: cobra || !!r, prevista: prazo.slice(0, 10), prazo: prazo, numero: r ? r.numero : numero(e, d) };
     if (!r && ov && ov.s === 'ENTREGUE EM PAPEL' && e.papel) { out.pap = true; out.cobra = true; out.status = 'Concluído'; out.atraso = 0; out.obs = ov.o || 'RDA em papel recebido'; return out; } // RDA em papel recebido conta como entregue
@@ -68,11 +69,13 @@
       if (outro) { out.via = outro; out.cobra = cobra; out.status = 'Concluído'; out.entrega = String(outro.enviadoEm).slice(0, 10); out.atraso = atrasoDias(prazo, String(outro.enviadoEm).slice(0, 16)); out.obs = 'Consta no RDA de ' + outro.enc + ' (' + outro.numero + ')'; return out; }
     }
     if (r) { out.status = 'Concluído'; out.entrega = String(r.enviadoEm).slice(0, 10); out.atraso = atrasoDias(prazo, String(r.enviadoEm).slice(0, 16)); }
+    else if (baixa) { out.status = 'Não feito'; out.atraso = 0; }
     else if (cobra && agora > prazo) { out.status = 'Pendente'; out.atraso = atrasoDias(prazo, agora); }
     else if (cobra) { out.status = 'No prazo'; out.atraso = 0; }
     else { out.status = 'Desconsiderado'; out.atraso = 0; }
     return out;
   }
+  var BAIXA = 'RDA NÃO FEITO';
   function stOk(st) { return ['FALTA', 'ATESTADO', 'FÉRIAS', 'FOLGA', 'FOLGA DE CAMPO', 'EXAME PERIÓDICO', 'AFASTADO INSS', 'DEMITIDO'].indexOf(String(st).toUpperCase()) < 0; }
   function loadControle(de, ate) {
     return api('admin_list', { de: de, ate: ate }).then(function (j) {
@@ -303,11 +306,12 @@
     var el = document.getElementById('adm');
     A.dIni = A.dIni || addDays(A.date, -6);
     el.innerHTML = '<div class="card">' + periodoUI(A.dIni, A.date) +
-      '<label class="chk"><input type="checkbox" id="todos"' + (A.todos ? ' checked' : '') + '> Mostrar também quem não entrega RDA</label><div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn sm ghost" id="quem">👷 Quem faz RDA</button><button class="btn sm" id="qimg">🖼 Imagem do quadro (para cobrar)</button></div></div><div id="ent"><p class="empty">Carregando…</p></div>';
+      '<label class="chk"><input type="checkbox" id="todos"' + (A.todos ? ' checked' : '') + '> Mostrar também quem não entrega RDA</label><div class="row" style="margin-top:8px;flex-wrap:wrap"><button class="btn sm ghost" id="quem">👷 Quem faz RDA</button><button class="btn sm" id="qimg">🖼 Imagem do quadro (para cobrar)</button><button class="btn sm ghost" id="blote">⛔ Dar baixa em lote</button></div></div><div id="ent"><p class="empty">Carregando…</p></div>';
     periodoBind(function () { return [A.dIni, A.date]; }, function (de, ate) { A.dIni = de; A.date = ate; }, entregas);
     document.getElementById('todos').onchange = function () { A.todos = this.checked; entregas(); };
     document.getElementById('quem').onclick = quemFaz;
     document.getElementById('qimg').onclick = function () { done('Aguarde o quadro carregar'); };
+    document.getElementById('blote').onclick = function () { done('Aguarde o quadro carregar'); };
     var de = A.dIni;
     loadControle(de, A.date).then(function (j) {
       var days = diasEntre(A.dIni, A.date);
@@ -346,14 +350,16 @@
           if (c.rda) return '<td class="ok" data-id="' + esc(c.rda.id) + '" title="' + esc(c.numero) + '"' + (c.atraso ? ' style="background:#fff1e6;color:#a34600"' : '') + '>✓' + (c.atraso ? '<br><small>+' + c.atraso + 'd</small>' : '') + '</td>';
           if (c.pap) return '<td class="ok" data-sit="' + key + '" title="Recebido">✓</td>';
           var rr = rmap[e.nome + '|' + d], rt = rr ? ' · salvo no celular, não enviado' : '';
+          if (c.status === 'Não feito') return '<td data-sit="' + key + '" style="background:#efe7e6;color:#8d3a2a;font-weight:700" title="' + esc('Baixa: RDA não feito' + (c.obs ? ' – ' + c.obs : '')) + '">N/F</td>';
           if (c.status === 'Pendente') return '<td class="pend" data-sit="' + key + '" title="' + esc(c.sit + rt) + '">✗' + (rr ? '<br><small>📝</small>' : '') + '</td>';
           if (c.status === 'No prazo') return '<td data-sit="' + key + '" style="background:#fff8e1;color:#a36b00;font-weight:700" title="Prazo ' + esc(br(c.prazo.slice(0, 10)) + ' 09:00' + rt) + '">' + (rr ? '<small>📝</small>' : '') + '…</td>';
           return '<td class="na" data-sit="' + key + '" title="' + esc(c.sit + (c.obs ? ' – ' + c.obs : '')) + '"><small>' + esc(ABREV[c.sit] || c.sit.slice(0, 3)) + '</small></td>';
         }).join('') + '</tr>';
       });
-      h += '</tbody></table></div><p class="small muted">✓ entregue (toque para o PDF; laranja = entregue com atraso; azul = consta no RDA de outro encarregado) · … ainda no prazo (até 09:00 do próximo dia de atividade) · ✗ atrasado · siglas = situação que não cobra RDA (DSR, FER, F.C = folga de campo, PAR, CHU, N/T = não tem RDA, PAP = entregue em papel, antes da cobrança pelo app…). Toque num dia sem RDA para mudar a situação. · 📝 salvo no celular, não enviado</p></div>';
+      h += '</tbody></table></div><p class="small muted">✓ entregue (toque para o PDF; laranja = entregue com atraso; azul = consta no RDA de outro encarregado) · … ainda no prazo (até 09:00 do próximo dia de atividade) · ✗ atrasado · siglas = situação que não cobra RDA (DSR, FER, F.C = folga de campo, PAR, CHU, N/T = não tem RDA, PAP = entregue em papel, antes da cobrança pelo app…) · <b>N/F</b> = baixa, RDA não feito: conta como não entregue e não é mais cobrado. Toque num dia sem RDA para mudar a situação. · 📝 salvo no celular, não enviado</p></div>';
       document.getElementById('ent').innerHTML = h;
       document.getElementById('qimg').onclick = function () { quadroImagem(j, encs, days, pend); };
+      document.getElementById('blote').onclick = function () { baixaLote(j, encs, days); };
       [].forEach.call(document.querySelectorAll('[data-pap]'), function (bt) { bt.onclick = function (ev) { ev.stopPropagation(); var k = bt.dataset.pap.split('|'); busy('Salvando…'); api('admin_setSituacao', { enc: k[0], date: k[1], situacao: 'ENTREGUE EM PAPEL', obs: 'RDA em papel recebido' }).then(function () { done('Recebido em papel ✓'); entregas(); }).catch(function (er) { done('Erro: ' + er.message); }); }; });
       [].forEach.call(document.querySelectorAll('td.ok'), function (td) { td.onclick = function () { pdfOne(td.dataset.id); }; });
       [].forEach.call(document.querySelectorAll('[data-sit]'), function (td) { td.onclick = function () { var k = td.dataset.sit.split('|'); situacao(j, k[0], k[1]); }; });
@@ -399,6 +405,7 @@
         else if (c.pap) cell(x, y, dW, one ? '✓ Entregue' : '✓', '#e6f4ea', '#1e8e3e', true);
         else if (c.status === 'Pendente') cell(x, y, dW, one ? '✗ PENDENTE' : '✗', '#fde7e5', '#d93025', true);
         else if (c.status === 'No prazo') cell(x, y, dW, one ? '… no prazo' : '…', '#fff8e1', '#a36b00', true);
+        else if (c.status === 'Não feito') cell(x, y, dW, one ? 'N/F não feito' : 'N/F', '#efe7e6', '#8d3a2a', true);
         else cell(x, y, dW, ABREV[c.sit] || c.sit.slice(0, 3), '#f8f9fa', '#80868b', false);
       });
       y += rH;
@@ -407,7 +414,7 @@
     pendLines.forEach(function (l) { g.fillText(l, 20, y); y += 22; g.font = '15px Arial'; });
     g.font = '12px Arial'; g.fillStyle = '#5f6368';
     g.fillText('✓ entregue · ✓ +Nd entregue com atraso · … no prazo', 20, y + 14);
-    g.fillText('✗ pendente (prazo: 09:00 do próximo dia de atividade) · DSR / FER / S/E / F.C / S/A = não cobra', 20, y + 32);
+    g.fillText('✗ pendente (prazo: 09:00 do próximo dia de atividade) · DSR / FER / S/E / F.C / S/A = não cobra · N/F = RDA não feito (baixa)', 20, y + 32);
     cv.toBlob(function (blob) {
       if (cb) return cb(blob);
       var nome = 'Recebimento RDA ' + (days.length === 1 ? br(days[0]).replace(/\//g, '-') : br(days[0]).slice(0, 5).replace('/', '-') + ' a ' + br(days[days.length - 1]).replace(/\//g, '-')) + '.png';
@@ -417,10 +424,29 @@
       done('Imagem pronta ✓');
     }, 'image/png');
   }
+  function baixaLote(j, encs, days) {
+    var l = [];
+    encs.forEach(function (e) { days.forEach(function (d) { var c = controle(j, e, d); if (c.status === 'Pendente') l.push({ e: e, d: d, at: c.atraso }); }); });
+    if (!l.length) { done('Nenhum RDA atrasado no período'); return; }
+    var b = sheetUI('<h3>⛔ Dar baixa – RDA não feito</h3><p class="small muted" style="margin-top:0">Marque os dias atrasados que não precisam mais ser entregues. Eles deixam de ser cobrados e contam como não entregues na aderência. Se o encarregado enviar depois, vira entregue com atraso.</p>' +
+      '<label class="chk"><input type="checkbox" id="bltodos"> <b>Marcar todos (' + l.length + ')</b></label><div style="max-height:45vh;overflow:auto;margin:6px 0">' +
+      l.map(function (x, i) { return '<label class="chk"><input type="checkbox" data-i="' + i + '"> ' + esc(x.e.curto || x.e.nome) + ' · ' + DIAS[dow(x.d)] + ' ' + br(x.d).slice(0, 5) + ' <small class="muted">(' + x.at + 'd de atraso)</small></label>'; }).join('') +
+      '</div><label class="f">Observação</label><input id="blobs" value="Baixa pela administração – RDA não feito"><button class="btn block" id="blok" style="margin-top:12px;background:#8d3a2a">Dar baixa nos marcados</button>');
+    var cks = b.querySelectorAll('[data-i]');
+    b.querySelector('#bltodos').onchange = function () { var v = this.checked; [].forEach.call(cks, function (c) { c.checked = v; }); };
+    b.querySelector('#blok').onclick = function () {
+      var it = [].filter.call(cks, function (c) { return c.checked; }).map(function (c) { var x = l[+c.dataset.i]; return { enc: x.e.nome, date: x.d }; });
+      if (!it.length) { done('Marque pelo menos um dia'); return; }
+      busy('Dando baixa em ' + it.length + '…');
+      api('admin_setSituacaoLote', { itens: it, situacao: BAIXA, obs: b.querySelector('#blobs').value }, 120000).then(function (r) { closeUI(); done('Baixa dada em ' + r.n + ' dia(s) ✓'); entregas(); }).catch(function (er) { done('Erro: ' + er.message); });
+    };
+  }
   function situacao(j, enc, d) {
     var e = j.encarregados.filter(function (x) { return x.nome === enc; })[0];
     var c = controle(j, e, d);
-    var b = sheetUI('<h3>' + esc(e.curto || e.nome) + ' · ' + br(d) + '</h3>' + (e.papel && !c.rda ? '<button class="btn block ok" data-v="ENTREGUE EM PAPEL" style="margin-bottom:10px">✓ Recebi o RDA</button>' : '') + '<p class="small muted">Situação operacional (igual à aba MASTER do seu controle). Em verde: cobra RDA.</p><div class="stgrid">' +
+    var b = sheetUI('<h3>' + esc(e.curto || e.nome) + ' · ' + br(d) + '</h3>' + (e.papel && !c.rda ? '<button class="btn block ok" data-v="ENTREGUE EM PAPEL" style="margin-bottom:10px">✓ Recebi o RDA</button>' : '') +
+      (c.status === 'Pendente' ? '<button class="btn block" data-v="' + BAIXA + '" style="margin-bottom:6px;background:#8d3a2a">⛔ Dar baixa – RDA não feito</button><p class="small muted" style="margin-top:0">Para de cobrar o encarregado. O dia conta como não entregue na aderência. Se ele enviar depois, vira entregue com atraso.</p>' : '') +
+      (c.status === 'Não feito' ? '<button class="btn block ghost" data-v="TRABALHO NORMAL" style="margin-bottom:10px">↩ Desfazer a baixa (volta a cobrar)</button>' : '') + '<p class="small muted">Situação operacional (igual à aba MASTER do seu controle). Em verde: cobra RDA.</p><div class="stgrid">' +
       j.listaSituacoes.map(function (s) { return '<button data-v="' + esc(s[0]) + '" style="background:' + (s[1] ? '#1e8e3e' : '#5f6368') + '" class="' + (s[0] === c.sit ? 'cur' : '') + '">' + esc(s[0]) + '</button>'; }).join('') +
       '</div><label class="f">Observação</label><input id="sobs" value="' + esc(c.obs) + '">');
     [].forEach.call(b.querySelectorAll('[data-v]'), function (x) {
